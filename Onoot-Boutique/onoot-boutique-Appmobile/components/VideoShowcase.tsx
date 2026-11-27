@@ -10,10 +10,10 @@ import {
   Alert,
   Linking,
   Modal,
-  SafeAreaView,
   Platform,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import {
   Play,
@@ -80,7 +80,16 @@ interface VideoShowcaseProps {
 
 export function VideoShowcase({ allProducts }: VideoShowcaseProps) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [isFocused, setIsFocused] = useState(true);
   const { addToCart } = useCart();
+
+  useFocusEffect(
+    React.useCallback(() => {
+      setIsFocused(true);
+      return () => setIsFocused(false);
+    }, [])
+  );
   const { user } = useAuth();
 
   const [videos, setVideos] = useState<PromoVideo[]>(FALLBACK_VIDEOS);
@@ -112,11 +121,11 @@ export function VideoShowcase({ allProducts }: VideoShowcaseProps) {
 
   const activeVideo = videos[selectedIndex] || videos[0];
 
-  // Auto-advance progress timer
+  // Lightweight 1s auto-advance timer (avoids 10 re-renders/sec lag on Android)
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isPlaying || !isFocused || fullScreenModal) return;
 
-    const tickMs = 100;
+    const tickMs = 1000;
     const step = tickMs / (REEL_AUTO_DURATION_SEC * 1000);
 
     const interval = setInterval(() => {
@@ -131,7 +140,7 @@ export function VideoShowcase({ allProducts }: VideoShowcaseProps) {
     }, tickMs);
 
     return () => clearInterval(interval);
-  }, [isPlaying, selectedIndex, videos.length]);
+  }, [isPlaying, isFocused, fullScreenModal, selectedIndex, videos.length]);
 
   useEffect(() => {
     setProgress(0);
@@ -215,28 +224,30 @@ export function VideoShowcase({ allProducts }: VideoShowcaseProps) {
     }
   };
 
-  // Embed HTML for WebView
-  const playerHtml = useMemo(() => {
+  // Direct source for WebView: direct URI for Facebook Reels (enables inline Android audio!) & HTML5 for MP4
+  const webViewSource = useMemo(() => {
     const rawUrl = (activeVideo?.videoUrl || '').trim();
     const isMp4 = rawUrl.endsWith('.mp4') || rawUrl.includes('.mp4?');
 
     if (isMp4) {
-      return `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-          <style>
-            * { margin:0; padding:0; box-sizing:border-box; }
-            html, body { width:100%; height:100%; background:#000; overflow:hidden; }
-            video { width:100%; height:100%; object-fit:cover; }
-          </style>
-        </head>
-        <body>
-          <video src="${rawUrl}" autoplay playsinline webkit-playsinline ${isMuted ? 'muted' : ''} onended="window.ReactNativeWebView.postMessage('ended')"></video>
-        </body>
-        </html>
-      `;
+      return {
+        html: `
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+            <style>
+              * { margin:0; padding:0; box-sizing:border-box; }
+              html, body { width:100%; height:100%; background:#000; overflow:hidden; }
+              video { width:100%; height:100%; object-fit:cover; }
+            </style>
+          </head>
+          <body>
+            <video id="v" src="${rawUrl}" autoplay playsinline webkit-playsinline ${isMuted ? 'muted' : ''} onended="window.ReactNativeWebView.postMessage('ended')"></video>
+          </body>
+          </html>
+        `,
+      };
     }
 
     let fbCanonical = rawUrl;
@@ -245,48 +256,56 @@ export function VideoShowcase({ allProducts }: VideoShowcaseProps) {
       fbCanonical = `https://www.facebook.com/reel/${matchReel[1]}/`;
     }
     const embedSrc = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(fbCanonical)}&show_text=0&autoplay=1&mute=${isMuted ? '1' : '0'}`;
-
-    return `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-        <style>
-          * { margin:0; padding:0; box-sizing:border-box; }
-          html, body { width:100%; height:100%; background:#05070E; overflow:hidden; display:flex; align-items:center; justify-content:center; }
-          iframe { width:100%; height:100%; border:none; }
-        </style>
-      </head>
-      <body>
-        <iframe
-          src="${embedSrc}"
-          width="100%"
-          height="100%"
-          style="border:none;overflow:hidden"
-          scrolling="no"
-          frameborder="0"
-          allowfullscreen="true"
-          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-        ></iframe>
-      </body>
-      </html>
-    `;
+    return { uri: embedSrc };
   }, [activeVideo?.videoUrl, isMuted]);
+
+  const audioSyncScript = useMemo(
+    () => `
+      (function() {
+        function applyAudio() {
+          var vids = document.querySelectorAll('video');
+          for (var i = 0; i < vids.length; i++) {
+            vids[i].muted = ${isMuted ? 'true' : 'false'};
+            vids[i].volume = ${isMuted ? '0' : '1'};
+            if (${isPlaying ? 'true' : 'false'}) {
+              vids[i].play && vids[i].play().catch(function(){});
+            } else {
+              vids[i].pause && vids[i].pause();
+            }
+          }
+        }
+        applyAudio();
+        setTimeout(applyAudio, 600);
+        setTimeout(applyAudio, 1500);
+      })();
+      true;
+    `,
+    [isMuted, isPlaying]
+  );
+
+  // Sync mute/play state live inside WebView without full reload delay
+  useEffect(() => {
+    if (webViewRef.current) {
+      webViewRef.current.injectJavaScript(audioSyncScript);
+    }
+  }, [audioSyncScript]);
 
   return (
     <View style={styles.sectionContainer}>
       {/* 1. Mobile Header with Stories Title */}
       <View style={styles.sectionHeader}>
-        <View style={styles.titleRow}>
+        <View style={[styles.titleRow, { flex: 1, flexShrink: 1, marginRight: 8 }]}>
           <View style={styles.livePill}>
             <View style={styles.pulseDot} />
-            <Text style={styles.livePillText}>LIVE REELS</Text>
+            <Text style={styles.livePillText}>LIVE</Text>
           </View>
-          <Text style={styles.sectionTitle}>Démos & Vidéos</Text>
+          <Text style={[styles.sectionTitle, { fontSize: 16, flexShrink: 1 }]} numberOfLines={1}>
+            Démos & Vidéos
+          </Text>
         </View>
 
         <TouchableOpacity
-          style={styles.seeAllBtn}
+          style={[styles.seeAllBtn, { flexShrink: 0 }]}
           onPress={() => setFullScreenModal(true)}
         >
           <Text style={styles.seeAllText}>Plein écran</Text>
@@ -355,22 +374,31 @@ export function VideoShowcase({ allProducts }: VideoShowcaseProps) {
           ))}
         </View>
 
-        {/* Embedded Autoplaying Video */}
+        {/* Embedded Autoplaying Video (paused/unmounted when off-tab or in fullscreen for Android speed) */}
         <View style={styles.videoSurface}>
-          <WebView
-            ref={webViewRef}
-            key={`reel-native-${activeVideo._id}-${selectedIndex}-${isMuted}`}
-            source={{ html: playerHtml }}
-            style={styles.webView}
-            allowsInlineMediaPlayback={true}
-            mediaPlaybackRequiresUserAction={false}
-            javaScriptEnabled={true}
-            domStorageEnabled={true}
-            originWhitelist={['*']}
-            onMessage={(e) => {
-              if (e.nativeEvent.data === 'ended') nextVideo();
-            }}
-          />
+          {isFocused && !fullScreenModal ? (
+            React.createElement(WebView as any, {
+              ref: webViewRef,
+              key: `reel-native-${activeVideo._id}-${selectedIndex}-${isMuted}`,
+              source: webViewSource,
+              style: styles.webView,
+              allowsInlineMediaPlayback: true,
+              mediaPlaybackRequiresUserAction: false,
+              allowsProtectedMedia: true,
+              javaScriptEnabled: true,
+              domStorageEnabled: true,
+              originWhitelist: ['*'],
+              injectedJavaScript: audioSyncScript,
+              onLoadEnd: () => {
+                webViewRef.current?.injectJavaScript(audioSyncScript);
+              },
+              onMessage: (e: { nativeEvent: { data: string } }) => {
+                if (e.nativeEvent.data === 'ended') nextVideo();
+              },
+            })
+          ) : (
+            <Image source={{ uri: displayImageUri }} style={styles.webView} resizeMode="cover" />
+          )}
         </View>
 
         {/* Top Controls Overlay */}
@@ -492,9 +520,9 @@ export function VideoShowcase({ allProducts }: VideoShowcaseProps) {
         animationType="slide"
         onRequestClose={() => setFullScreenModal(false)}
       >
-        <SafeAreaView style={styles.fullScreenContainer}>
+        <SafeAreaView style={styles.fullScreenContainer} edges={['top', 'bottom']}>
           {/* Header */}
-          <View style={styles.fullScreenHeader}>
+          <View style={[styles.fullScreenHeader, { paddingTop: Math.max(insets.top, 12) }]}>
             <TouchableOpacity
               style={styles.fullScreenCloseBtn}
               onPress={() => setFullScreenModal(false)}
@@ -512,17 +540,22 @@ export function VideoShowcase({ allProducts }: VideoShowcaseProps) {
 
           {/* Fullscreen Video Player */}
           <View style={styles.fullScreenVideoWrap}>
-            <WebView
-              source={{ html: playerHtml }}
-              style={styles.webView}
-              allowsInlineMediaPlayback={true}
-              mediaPlaybackRequiresUserAction={false}
-              javaScriptEnabled={true}
-            />
+            {React.createElement(WebView as any, {
+              key: `reel-full-${activeVideo._id}-${selectedIndex}-${isMuted}`,
+              source: webViewSource,
+              style: styles.webView,
+              allowsInlineMediaPlayback: true,
+              mediaPlaybackRequiresUserAction: false,
+              allowsProtectedMedia: true,
+              javaScriptEnabled: true,
+              domStorageEnabled: true,
+              originWhitelist: ['*'],
+              injectedJavaScript: audioSyncScript,
+            })}
           </View>
 
           {/* Fullscreen Bottom Tray */}
-          <View style={styles.fullScreenBottomTray}>
+          <View style={[styles.fullScreenBottomTray, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
             <View style={styles.fullScreenProductBanner}>
               <Image source={{ uri: displayImageUri }} style={styles.fullScreenThumb} />
               <View style={{ flex: 1, marginLeft: 10 }}>

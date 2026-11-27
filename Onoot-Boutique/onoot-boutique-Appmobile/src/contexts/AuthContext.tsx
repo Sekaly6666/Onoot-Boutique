@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User } from '../types';
-import { api } from '../services/api';
+import { api, setOnUnauthorized } from '../services/api';
+import { getAuthToken, saveAuthToken, deleteAuthToken } from '../services/secureStorage';
 
 interface AuthContextType {
   user: User | null;
@@ -16,7 +17,6 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const TOKEN_KEY = '@onoot_auth_token';
 const USER_KEY = '@onoot_auth_user';
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -25,13 +25,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    setOnUnauthorized(() => {
+      setUser(null);
+      setToken(null);
+      AsyncStorage.removeItem(USER_KEY).catch(() => {});
+    });
     loadStoredAuth();
+    return () => setOnUnauthorized(null);
   }, []);
 
   const loadStoredAuth = async () => {
     try {
       const [storedToken, storedUser] = await Promise.all([
-        AsyncStorage.getItem(TOKEN_KEY),
+        getAuthToken(),
         AsyncStorage.getItem(USER_KEY),
       ]);
 
@@ -66,7 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(res.user);
         setToken(res.token);
         await Promise.all([
-          AsyncStorage.setItem(TOKEN_KEY, res.token),
+          saveAuthToken(res.token),
           AsyncStorage.setItem(USER_KEY, JSON.stringify(res.user)),
         ]);
         return { success: true };
@@ -93,7 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(res.user);
         setToken(res.token);
         await Promise.all([
-          AsyncStorage.setItem(TOKEN_KEY, res.token),
+          saveAuthToken(res.token),
           AsyncStorage.setItem(USER_KEY, JSON.stringify(res.user)),
         ]);
         return { success: true };
@@ -111,7 +117,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       setIsLoading(true);
       setToken(incomingToken);
-      await AsyncStorage.setItem(TOKEN_KEY, incomingToken);
+      await saveAuthToken(incomingToken);
 
       let currentUser: User | null | undefined = providedUser;
       if (!currentUser) {
@@ -122,17 +128,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(currentUser);
         await AsyncStorage.setItem(USER_KEY, JSON.stringify(currentUser));
         return { success: true };
-      } else {
-        const fallbackUser: User = {
-          id: 'user-' + Date.now(),
-          name: 'Client Onoot',
-          email: 'client@onoot.ci',
-          role: 'client',
-        };
-        setUser(fallbackUser);
-        await AsyncStorage.setItem(USER_KEY, JSON.stringify(fallbackUser));
-        return { success: true };
       }
+
+      // Reject invalid/expired token instead of signing in a fake fallback account
+      setToken(null);
+      setUser(null);
+      await Promise.all([
+        deleteAuthToken(),
+        AsyncStorage.removeItem(USER_KEY),
+      ]);
+      return { success: false, error: 'Session invalide ou expirée. Veuillez vous reconnecter.' };
     } catch (err: any) {
       return { success: false, error: err.message || 'Erreur lors de la synchronisation du compte' };
     } finally {
@@ -144,7 +149,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setToken(null);
     await Promise.all([
-      AsyncStorage.removeItem(TOKEN_KEY),
+      deleteAuthToken(),
       AsyncStorage.removeItem(USER_KEY),
     ]);
   };

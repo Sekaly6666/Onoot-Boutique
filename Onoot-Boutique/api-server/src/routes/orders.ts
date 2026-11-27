@@ -20,8 +20,13 @@ import {
   UpdateOrderStatusParams,
   UpdateOrderStatusBody,
 } from "@workspace/api-zod";
+import { requireAuth, getAuthContext, type AuthContext } from "../middlewares/auth";
 
 const router: IRouter = Router();
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export function getShippingFeeForCity(cityStr?: string): number {
   if (!cityStr) return 1500;
@@ -127,35 +132,55 @@ function formatOrder(order: any) {
   };
 }
 
-router.get("/orders", async (req, res): Promise<void> => {
+router.get("/orders", requireAuth, async (req, res): Promise<void> => {
   const params = ListOrdersQueryParams.safeParse(req.query);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
     return;
   }
 
+  const auth = (req as any).auth as AuthContext;
   const { userId, status, page = 1, limit = 50 } = params.data;
   const skip = (page - 1) * limit;
-
-  const email = (req.query.email as string)?.trim();
-  const phone = (req.query.phone as string)?.trim();
 
   const filter: any = {};
   if (status) filter.orderStatus = status;
 
-  if (userId || email || phone) {
+  if (auth.isAdmin) {
+    const email = (req.query.email as string)?.trim();
+    const phone = (req.query.phone as string)?.trim();
+    if (userId || email || phone) {
+      const orConditions: any[] = [];
+      if (userId) {
+        orConditions.push({ userId });
+        if (mongoose.Types.ObjectId.isValid(userId)) {
+          orConditions.push({ userId: new mongoose.Types.ObjectId(userId) });
+        }
+      }
+      if (email) {
+        orConditions.push({ customerEmail: { $regex: new RegExp(`^${escapeRegex(email)}$`, 'i') } });
+      }
+      if (phone) {
+        orConditions.push({ "shippingAddress.phone": phone });
+      }
+      filter.$or = orConditions;
+    }
+  } else {
+    // Anti-IDOR: Regular users can ONLY read their own orders
     const orConditions: any[] = [];
-    if (userId) {
-      orConditions.push({ userId });
-      if (mongoose.Types.ObjectId.isValid(userId)) {
-        orConditions.push({ userId: new mongoose.Types.ObjectId(userId) });
+    if (auth.userId) {
+      orConditions.push({ userId: auth.userId });
+      if (mongoose.Types.ObjectId.isValid(auth.userId)) {
+        orConditions.push({ userId: new mongoose.Types.ObjectId(auth.userId) });
+      }
+      const dbUser = await User.findById(auth.userId).select("email phone").lean();
+      if (dbUser?.email) {
+        orConditions.push({ customerEmail: { $regex: new RegExp(`^${escapeRegex(dbUser.email)}$`, 'i') } });
       }
     }
-    if (email) {
-      orConditions.push({ customerEmail: { $regex: new RegExp(`^${email}$`, 'i') } });
-    }
-    if (phone) {
-      orConditions.push({ "shippingAddress.phone": phone });
+    if (orConditions.length === 0) {
+      res.json({ orders: [], total: 0, page, limit });
+      return;
     }
     filter.$or = orConditions;
   }
@@ -211,7 +236,10 @@ router.post("/orders", async (req, res): Promise<void> => {
     return;
   }
 
-  if (!parsed.data.userId) {
+  const auth = await getAuthContext(req);
+  const effectiveUserId = auth && !auth.isAdmin && auth.userId ? auth.userId : parsed.data.userId;
+
+  if (!effectiveUserId) {
     res.status(401).json({ error: "Vous devez être obligatoirement inscrit et connecté pour passer une commande." });
     return;
   }
@@ -279,9 +307,9 @@ router.post("/orders", async (req, res): Promise<void> => {
 
   const itemsTotal = calculatedTotal;
 
-  // Single fixed shipping fee per order, determined from commune/city
+  // Single fixed shipping fee per order, ALWAYS calculated server-side (anti-tampering)
   const rawShippingCost = (req.body as any).shippingCost;
-  const shippingCost = typeof rawShippingCost === "number" && rawShippingCost >= 0
+  const shippingCost = auth?.isAdmin && typeof rawShippingCost === "number" && rawShippingCost >= 0
     ? rawShippingCost
     : getShippingFeeForCity(shipping.city);
 
@@ -289,13 +317,13 @@ router.post("/orders", async (req, res): Promise<void> => {
 
   // Determine customer email
   let customerEmail = (req.body as any).customerEmail || null;
-  if (!customerEmail && parsed.data.userId) {
-    const user = await User.findById(parsed.data.userId).exec();
+  if (!customerEmail && effectiveUserId) {
+    const user = await User.findById(effectiveUserId).exec();
     if (user?.email) customerEmail = user.email;
   }
 
   const order = new Order({
-    userId: parsed.data.userId ?? null,
+    userId: effectiveUserId ?? null,
     sessionId: parsed.data.sessionId ?? null,
     customerEmail,
     items: verifiedItems,
@@ -353,7 +381,7 @@ router.post("/orders", async (req, res): Promise<void> => {
   res.status(201).json(formatOrder(order));
 });
 
-router.get("/orders/:id", async (req, res): Promise<void> => {
+router.get("/orders/:id", requireAuth, async (req, res): Promise<void> => {
   const params = GetOrderParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -366,10 +394,16 @@ router.get("/orders/:id", async (req, res): Promise<void> => {
     return;
   }
 
+  const auth = (req as any).auth as AuthContext;
+  if (!auth.isAdmin && String(order.userId) !== String(auth.userId)) {
+    res.status(403).json({ error: "Accès refusé à cette commande." });
+    return;
+  }
+
   res.json(formatOrder(order));
 });
 
-router.patch("/orders/:id", async (req, res): Promise<void> => {
+router.patch("/orders/:id", requireAuth, async (req, res): Promise<void> => {
   const params = UpdateOrderStatusParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -382,9 +416,28 @@ router.patch("/orders/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const estimatedDeliveryDate = (req.body as any).estimatedDeliveryDate || undefined;
+  const auth = (req as any).auth as AuthContext;
+  const existingOrder = await Order.findById(params.data.id);
+  if (!existingOrder) {
+    res.status(404).json({ error: "Order not found" });
+    return;
+  }
+
+  // Anti-IDOR & Anti-Tampering: Non-admins can ONLY cancel their own order
+  if (!auth.isAdmin) {
+    if (String(existingOrder.userId) !== String(auth.userId)) {
+      res.status(403).json({ error: "Vous ne pouvez modifier que vos propres commandes." });
+      return;
+    }
+    if (parsed.data.orderStatus && parsed.data.orderStatus !== "cancelled") {
+      res.status(403).json({ error: "Seul un administrateur peut modifier ce statut." });
+      return;
+    }
+  }
+
+  const estimatedDeliveryDate = auth.isAdmin ? ((req.body as any).estimatedDeliveryDate || undefined) : undefined;
   const cancelReason = (req.body as any).cancelReason || (req.body as any).reason || undefined;
-  const newShippingCost = typeof (req.body as any).shippingCost === "number" ? (req.body as any).shippingCost : undefined;
+  const newShippingCost = auth.isAdmin && typeof (req.body as any).shippingCost === "number" ? (req.body as any).shippingCost : undefined;
 
   const updateData: any = {};
   if (parsed.data.orderStatus) {
@@ -454,19 +507,26 @@ router.patch("/orders/:id", async (req, res): Promise<void> => {
   res.json(formatOrder(order));
 });
 
-router.delete("/orders/:id", async (req, res): Promise<void> => {
+router.delete("/orders/:id", requireAuth, async (req, res): Promise<void> => {
   const params = GetOrderParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
     return;
   }
 
-  const order = await Order.findByIdAndDelete(params.data.id);
-  if (!order) {
+  const existingOrder = await Order.findById(params.data.id);
+  if (!existingOrder) {
     res.status(404).json({ error: "Order not found" });
     return;
   }
 
+  const auth = (req as any).auth as AuthContext;
+  if (!auth.isAdmin && String(existingOrder.userId) !== String(auth.userId)) {
+    res.status(403).json({ error: "Vous ne pouvez supprimer que vos propres commandes." });
+    return;
+  }
+
+  await Order.findByIdAndDelete(params.data.id);
   res.json({ success: true });
 });
 

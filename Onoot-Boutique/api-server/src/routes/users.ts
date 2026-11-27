@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { User } from "../models/User";
 import { Order } from "../models/Order";
 import { GetUserParams, UpdateUserBody, UpdateUserParams, ListAdminUsersQueryParams } from "@workspace/api-zod";
-import { requireAdmin } from "../middlewares/auth";
+import { requireAdmin, requireAuth, type AuthContext } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
@@ -33,10 +33,15 @@ function formatUser(user: any, orderCount = 0) {
   };
 }
 
-router.get("/users/:id", async (req, res): Promise<void> => {
+router.get("/users/:id", requireAuth, async (req, res): Promise<void> => {
   const params = GetUserParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const auth = (req as any).auth as AuthContext;
+  if (!auth.isAdmin && String(auth.userId) !== String(params.data.id)) {
+    res.status(403).json({ error: "Accès refusé à ce profil." });
     return;
   }
   const user = await User.findById(params.data.id);
@@ -48,10 +53,15 @@ router.get("/users/:id", async (req, res): Promise<void> => {
   res.json(formatUser(user, orderCount));
 });
 
-router.patch("/users/:id", async (req, res): Promise<void> => {
+router.patch("/users/:id", requireAuth, async (req, res): Promise<void> => {
   const params = UpdateUserParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const auth = (req as any).auth as AuthContext;
+  if (!auth.isAdmin && String(auth.userId) !== String(params.data.id)) {
+    res.status(403).json({ error: "Vous ne pouvez modifier que votre propre profil." });
     return;
   }
   const parsed = UpdateUserBody.safeParse(req.body);
@@ -79,7 +89,7 @@ router.patch("/users/:id", async (req, res): Promise<void> => {
   res.json(formatUser(updated, 0));
 });
 
-router.get("/admin/users", async (req, res): Promise<void> => {
+router.get("/admin/users", requireAdmin, async (req, res): Promise<void> => {
   const params = ListAdminUsersQueryParams.safeParse(req.query);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -6,11 +6,12 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  SafeAreaView,
   ActivityIndicator,
   Alert,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import {
@@ -22,9 +23,7 @@ import {
   EyeOff,
   ArrowRight,
   ShieldCheck,
-  CheckCircle2,
   XCircle,
-  AlertTriangle,
   ArrowLeft,
 } from 'lucide-react-native';
 import { OnootLogo } from '../components/OnootLogo';
@@ -75,9 +74,21 @@ export default function RegisterScreen() {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
-  // Real-time checks for Name
-  const nameIsPadded = useMemo(() => name.startsWith(' ') || name.endsWith(' '), [name]);
-  const nameHasDoubleSpaces = useMemo(() => /\s{2,}/.test(name), [name]);
+  // Refs pour auto-scroll au champ actif au-dessus du clavier
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const cardYRef = useRef(0);
+  const fieldYRef = useRef<Record<string, number>>({});
+  const emailInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const phoneInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const confirmPasswordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  const scrollToField = (key: string) => {
+    const y = Math.max(0, cardYRef.current + (fieldYRef.current[key] ?? 0) - 90);
+    setTimeout(() => {
+      scrollViewRef.current?.scrollTo({ y, animated: true });
+    }, 120);
+  };
 
   // Real-time checks for Email
   const emailHasUppercase = useMemo(() => /[A-Z]/.test(email), [email]);
@@ -106,20 +117,27 @@ export default function RegisterScreen() {
   const passwordsMatch = confirmPassword.length > 0 && confirmPassword === password;
 
   const handleSubmit = async () => {
-    // 1. Validation Nom et prénom
-    const cleanName = name.trim();
-    if (!cleanName) {
+    // 1. Validation Nom et prénom : espace obligatoire entre Nom et Prénom, aucun espace au début ou à la fin
+    if (!name || !name.trim()) {
       Alert.alert('Erreur', 'Le nom et prénom sont obligatoires.');
       return;
     }
-    const parts = cleanName.split(/\s+/);
-    if (parts.length < 2 || parts.some((p) => p.length < 2)) {
+    if (name.startsWith(' ') || name.endsWith(' ')) {
       Alert.alert(
         'Format invalide',
-        'Veuillez renseigner à la fois votre Nom et votre Prénom séparés par un espace.'
+        'Veuillez supprimer les espaces au début ou à la fin de votre nom et prénom.'
       );
       return;
     }
+    const parts = name.split(/\s+/).filter(Boolean);
+    if (parts.length < 2) {
+      Alert.alert(
+        'Format invalide',
+        'Veuillez séparer votre Nom et votre Prénom par un espace.'
+      );
+      return;
+    }
+    const cleanName = parts.join(' ');
 
     // 2. Validation Email
     const cleanEmail = email.trim().toLowerCase();
@@ -150,8 +168,8 @@ export default function RegisterScreen() {
       setIsLoading(false);
 
       if (res.success) {
-        Alert.alert('Bienvenue !', 'Votre compte sécurisé a été créé avec succès.', [
-          { text: 'Commencer mes achats', onPress: () => router.replace('/(tabs)/' as any) },
+        Alert.alert('Bienvenue !', 'Votre compte a été créé avec succès.', [
+          { text: 'Commencer mes achats', onPress: () => router.replace('/(tabs)' as any) },
         ]);
       } else {
         Alert.alert('Erreur', res.error || "Impossible de créer le compte.");
@@ -180,7 +198,7 @@ export default function RegisterScreen() {
           const res = await loginWithToken(token);
           if (res.success) {
             Alert.alert('Inscription réussie', 'Votre compte Google a été synchronisé avec succès !', [
-              { text: 'Continuer', onPress: () => router.replace('/(tabs)/' as any) },
+              { text: 'Continuer', onPress: () => router.replace('/(tabs)' as any) },
             ]);
             return;
           } else {
@@ -200,17 +218,32 @@ export default function RegisterScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Top back button */}
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <ArrowLeft size={20} color="#64748B" />
-          <Text style={styles.backButtonText}>Boutique</Text>
-        </TouchableOpacity>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 10 : 0}
+      >
+        <ScrollView
+          ref={scrollViewRef}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 320 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={true}
+        >
+          {/* Ambient background blur elements (non-interactive so they never block taps) */}
+          <View style={styles.ambientOrange} pointerEvents="none" />
+          <View style={styles.ambientBlue} pointerEvents="none" />
 
-        {/* Ambient background blur elements */}
-        <View style={styles.ambientOrange} />
-        <View style={styles.ambientBlue} />
+          {/* Top back button */}
+          <TouchableOpacity
+            style={[styles.backButton, { zIndex: 20 }]}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
+          >
+            <ArrowLeft size={20} color="#64748B" />
+            <Text style={styles.backButtonText}>Boutique</Text>
+          </TouchableOpacity>
 
         {/* Official Brand Logo & Header */}
         <View style={styles.header}>
@@ -222,7 +255,12 @@ export default function RegisterScreen() {
         </View>
 
         {/* Form Card matching website */}
-        <View style={styles.card}>
+        <View
+          style={styles.card}
+          onLayout={(e) => {
+            cardYRef.current = e.nativeEvent.layout.y;
+          }}
+        >
           {/* Google Button */}
           <TouchableOpacity
             style={[styles.googleButton, isGoogleLoading && { opacity: 0.7 }]}
@@ -248,204 +286,242 @@ export default function RegisterScreen() {
           </View>
 
           {/* 1. NOM ET PRÉNOM */}
-          <View style={styles.fieldHeaderRow}>
-            <Text style={styles.label}>
-              Nom et prénom <Text style={styles.required}>*</Text>
-            </Text>
-            <Text style={styles.fieldHint}>Séparés par un espace</Text>
-          </View>
           <View
-            style={[
-              styles.inputWrapper,
-              (nameIsPadded || nameHasDoubleSpaces) && styles.inputWarningBorder,
-            ]}
+            onLayout={(e) => {
+              fieldYRef.current.name = e.nativeEvent.layout.y;
+            }}
           >
-            <UserIcon size={18} color="#94A3B8" style={styles.inputIcon} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="Ex: Kouamé Jean"
-              placeholderTextColor="#94A3B8"
-              value={name}
-              onChangeText={setName}
-            />
+            <View style={styles.fieldHeaderRow}>
+              <Text style={styles.label}>
+                Nom et prénom <Text style={styles.required}>*</Text>
+              </Text>
+              <Text style={styles.fieldHint}>Séparés par un espace</Text>
+            </View>
+            <View style={styles.inputWrapper}>
+              <UserIcon size={18} color="#94A3B8" style={styles.inputIcon} />
+              <TextInput
+                style={styles.textInput}
+                placeholder="Ex: Kouamé Jean"
+                placeholderTextColor="#94A3B8"
+                value={name}
+                onChangeText={setName}
+                onFocus={() => scrollToField('name')}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => emailInputRef.current?.focus()}
+              />
+            </View>
           </View>
-          {nameIsPadded && (
-            <Text style={styles.warningText}>
-              <AlertTriangle size={12} color="#D97706" /> Aucun espace au début ou à la fin.
-            </Text>
-          )}
-          {nameHasDoubleSpaces && (
-            <Text style={styles.warningText}>
-              <AlertTriangle size={12} color="#D97706" /> Un seul espace autorisé entre les noms.
-            </Text>
-          )}
 
           {/* 2. ADRESSE EMAIL */}
-          <View style={styles.fieldHeaderRow}>
-            <Text style={styles.label}>
-              Adresse Email <Text style={styles.required}>*</Text>
-            </Text>
-            <Text style={styles.fieldHint}>Minuscules sans espace</Text>
-          </View>
           <View
-            style={[
-              styles.inputWrapper,
-              (emailHasUppercase || emailHasSpaces) && styles.inputErrorBorder,
-            ]}
+            onLayout={(e) => {
+              fieldYRef.current.email = e.nativeEvent.layout.y;
+            }}
           >
-            <Mail size={18} color="#94A3B8" style={styles.inputIcon} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="boutique@gmail.com"
-              placeholderTextColor="#94A3B8"
-              autoCapitalize="none"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-            />
-          </View>
-          {emailHasUppercase && (
-            <View style={styles.errorBox}>
-              <XCircle size={14} color="#DC2626" />
-              <Text style={styles.errorBoxText}>
-                Les majuscules sont interdites dans l'email (écrire en minuscules).
+            <View style={styles.fieldHeaderRow}>
+              <Text style={styles.label}>
+                Adresse Email <Text style={styles.required}>*</Text>
               </Text>
+              <Text style={styles.fieldHint}>Minuscules sans espace</Text>
             </View>
-          )}
-          {emailHasSpaces && (
-            <View style={styles.errorBox}>
-              <XCircle size={14} color="#DC2626" />
-              <Text style={styles.errorBoxText}>Les espaces sont interdits dans l'email.</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                (emailHasUppercase || emailHasSpaces) && styles.inputErrorBorder,
+              ]}
+            >
+              <Mail size={18} color="#94A3B8" style={styles.inputIcon} />
+              <TextInput
+                ref={emailInputRef}
+                style={styles.textInput}
+                placeholder="boutique@gmail.com"
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={email}
+                onChangeText={setEmail}
+                onFocus={() => scrollToField('email')}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => phoneInputRef.current?.focus()}
+              />
             </View>
-          )}
+            {emailHasUppercase && (
+              <View style={styles.errorBox}>
+                <XCircle size={14} color="#DC2626" />
+                <Text style={styles.errorBoxText}>
+                  Les majuscules sont interdites dans l'email (écrire en minuscules).
+                </Text>
+              </View>
+            )}
+            {emailHasSpaces && (
+              <View style={styles.errorBox}>
+                <XCircle size={14} color="#DC2626" />
+                <Text style={styles.errorBoxText}>Les espaces sont interdits dans l'email.</Text>
+              </View>
+            )}
+          </View>
 
           {/* 3. TÉLÉPHONE */}
-          <Text style={styles.label}>Numéro de Téléphone (Optionnel)</Text>
-          <View style={styles.inputWrapper}>
-            <Phone size={18} color="#94A3B8" style={styles.inputIcon} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="+225 07 00 00 00 00"
-              placeholderTextColor="#94A3B8"
-              keyboardType="phone-pad"
-              value={phone}
-              onChangeText={setPhone}
-            />
+          <View
+            onLayout={(e) => {
+              fieldYRef.current.phone = e.nativeEvent.layout.y;
+            }}
+          >
+            <Text style={styles.label}>Numéro de Téléphone (Optionnel)</Text>
+            <View style={styles.inputWrapper}>
+              <Phone size={18} color="#94A3B8" style={styles.inputIcon} />
+              <TextInput
+                ref={phoneInputRef}
+                style={styles.textInput}
+                placeholder="+225 07 00 00 00 00"
+                placeholderTextColor="#94A3B8"
+                keyboardType="phone-pad"
+                value={phone}
+                onChangeText={setPhone}
+                onFocus={() => scrollToField('phone')}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
+              />
+            </View>
           </View>
 
           {/* 4. MOT DE PASSE */}
-          <View style={styles.fieldHeaderRow}>
-            <Text style={styles.label}>
-              Mot de passe <Text style={styles.required}>*</Text>
-            </Text>
-            <Text style={styles.fieldHint}>Min. 8 car. sans espace</Text>
-          </View>
           <View
-            style={[
-              styles.inputWrapper,
-              passwordHasSpace && styles.inputErrorBorder,
-            ]}
+            onLayout={(e) => {
+              fieldYRef.current.password = e.nativeEvent.layout.y;
+            }}
           >
-            <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="Au moins 8 caractères"
-              placeholderTextColor="#94A3B8"
-              secureTextEntry={!showPassword}
-              value={password}
-              onChangeText={setPassword}
-            />
-            <TouchableOpacity
-              onPress={() => setShowPassword(!showPassword)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              {showPassword ? (
-                <EyeOff size={18} color="#94A3B8" />
-              ) : (
-                <Eye size={18} color="#94A3B8" />
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {passwordHasSpace && (
-            <Text style={styles.errorInlineText}>
-              Erreur : Le mot de passe ne doit comporter aucun espace.
-            </Text>
-          )}
-
-          {/* Password Strength Indicator */}
-          {password.length > 0 && !passwordHasSpace && (
-            <View style={styles.strengthBox}>
-              <View style={styles.strengthLabelRow}>
-                <Text style={styles.strengthTitle}>Force du mot de passe :</Text>
-                <Text style={[styles.strengthValue, { color: strengthColors[passwordStrengthScore] }]}>
-                  {strengthLabels[passwordStrengthScore]}
-                </Text>
-              </View>
-              <View style={styles.strengthBarsRow}>
-                {[1, 2, 3, 4].map((step) => (
-                  <View
-                    key={step}
-                    style={[
-                      styles.strengthBar,
-                      {
-                        backgroundColor:
-                          passwordStrengthScore >= step
-                            ? strengthColors[passwordStrengthScore]
-                            : '#E2E8F0',
-                      },
-                    ]}
-                  />
-                ))}
-              </View>
+            <View style={styles.fieldHeaderRow}>
+              <Text style={styles.label}>
+                Mot de passe <Text style={styles.required}>*</Text>
+              </Text>
+              <Text style={styles.fieldHint}>Min. 8 car. sans espace</Text>
             </View>
-          )}
+            <View
+              style={[
+                styles.inputWrapper,
+                passwordHasSpace && styles.inputErrorBorder,
+              ]}
+            >
+              <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
+              <TextInput
+                ref={passwordInputRef}
+                style={styles.textInput}
+                placeholder="Au moins 8 caractères"
+                placeholderTextColor="#94A3B8"
+                secureTextEntry={!showPassword}
+                value={password}
+                onChangeText={setPassword}
+                onFocus={() => scrollToField('password')}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => confirmPasswordInputRef.current?.focus()}
+              />
+              <TouchableOpacity
+                onPress={() => setShowPassword(!showPassword)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                {showPassword ? (
+                  <EyeOff size={18} color="#94A3B8" />
+                ) : (
+                  <Eye size={18} color="#94A3B8" />
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {passwordHasSpace && (
+              <Text style={styles.errorInlineText}>
+                Erreur : Le mot de passe ne doit comporter aucun espace.
+              </Text>
+            )}
+
+            {/* Password Strength Indicator */}
+            {password.length > 0 && !passwordHasSpace && (
+              <View style={styles.strengthBox}>
+                <View style={styles.strengthLabelRow}>
+                  <Text style={styles.strengthTitle}>Force du mot de passe :</Text>
+                  <Text style={[styles.strengthValue, { color: strengthColors[passwordStrengthScore] }]}>
+                    {strengthLabels[passwordStrengthScore]}
+                  </Text>
+                </View>
+                <View style={styles.strengthBarsRow}>
+                  {[1, 2, 3, 4].map((step) => (
+                    <View
+                      key={step}
+                      style={[
+                        styles.strengthBar,
+                        {
+                          backgroundColor:
+                            passwordStrengthScore >= step
+                              ? strengthColors[passwordStrengthScore]
+                              : '#E2E8F0',
+                        },
+                      ]}
+                    />
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
 
           {/* 5. CONFIRMER LE MOT DE PASSE */}
-          <Text style={[styles.label, { marginTop: 10 }]}>
-            Confirmer le mot de passe <Text style={styles.required}>*</Text>
-          </Text>
           <View
-            style={[
-              styles.inputWrapper,
-              confirmPassword.length > 0 &&
-                (passwordsMatch ? styles.inputSuccessBorder : styles.inputErrorBorder),
-            ]}
+            onLayout={(e) => {
+              fieldYRef.current.confirmPassword = e.nativeEvent.layout.y;
+            }}
           >
-            <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="Répétez votre mot de passe"
-              placeholderTextColor="#94A3B8"
-              secureTextEntry={!showConfirmPassword}
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-            />
-            <TouchableOpacity
-              onPress={() => setShowConfirmPassword(!showConfirmPassword)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              {showConfirmPassword ? (
-                <EyeOff size={18} color="#94A3B8" />
-              ) : (
-                <Eye size={18} color="#94A3B8" />
-              )}
-            </TouchableOpacity>
-          </View>
-          {passwordsMatch && (
-            <Text style={styles.successInlineText}>
-              ✓ Les mots de passe correspondent parfaitement.
+            <Text style={[styles.label, { marginTop: 10 }]}>
+              Confirmer le mot de passe <Text style={styles.required}>*</Text>
             </Text>
-          )}
+            <View
+              style={[
+                styles.inputWrapper,
+                confirmPassword.length > 0 &&
+                  (passwordsMatch ? styles.inputSuccessBorder : styles.inputErrorBorder),
+              ]}
+            >
+              <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
+              <TextInput
+                ref={confirmPasswordInputRef}
+                style={styles.textInput}
+                placeholder="Répétez votre mot de passe"
+                placeholderTextColor="#94A3B8"
+                secureTextEntry={!showConfirmPassword}
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                onFocus={() => scrollToField('confirmPassword')}
+                returnKeyType="done"
+                onSubmitEditing={handleSubmit}
+              />
+              <TouchableOpacity
+                onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                {showConfirmPassword ? (
+                  <EyeOff size={18} color="#94A3B8" />
+                ) : (
+                  <Eye size={18} color="#94A3B8" />
+                )}
+              </TouchableOpacity>
+            </View>
+            {passwordsMatch && (
+              <Text style={styles.successInlineText}>
+                ✓ Les mots de passe correspondent parfaitement.
+              </Text>
+            )}
+          </View>
 
           {/* Security Rules Box */}
           <View style={styles.securityBox}>
             <View style={styles.securityBoxHeader}>
               <ShieldCheck size={14} color="#E87C2A" strokeWidth={2.5} />
-              <Text style={styles.securityBoxTitle}>Règles de sécurité Onoot :</Text>
+              <Text style={styles.securityBoxTitle}>Conseils de saisie :</Text>
             </View>
             <Text style={styles.securityBullet}>• Email : lettres minuscules uniquement (ex: boutique@gmail.com).</Text>
-            <Text style={styles.securityBullet}>• Nom et prénom : séparés par un seul espace, sans espace au début ou à la fin.</Text>
+            <Text style={styles.securityBullet}>• Nom et prénom : séparés par un espace, sans espace au début ni à la fin.</Text>
             <Text style={styles.securityBullet}>• Mot de passe : 8 caractères minimum, sans aucun espace.</Text>
           </View>
 
@@ -460,7 +536,7 @@ export default function RegisterScreen() {
               <ActivityIndicator color="#FFFFFF" />
             ) : (
               <>
-                <Text style={styles.submitButtonText}>Créer mon compte sécurisé</Text>
+                <Text style={styles.submitButtonText}>Créer mon compte</Text>
                 <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
               </>
             )}
@@ -474,7 +550,8 @@ export default function RegisterScreen() {
             <Text style={styles.loginLink}>Se connecter</Text>
           </TouchableOpacity>
         </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -483,12 +560,10 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC',
-    paddingTop: Platform.OS === 'android' ? 24 : 0,
   },
   scrollContent: {
     padding: 20,
-    justifyContent: 'center',
-    minHeight: '100%',
+    flexGrow: 1,
   },
   backButton: {
     flexDirection: 'row',

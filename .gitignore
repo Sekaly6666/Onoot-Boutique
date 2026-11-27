@@ -52,3 +52,14 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+.agents/
+attached_assets/
+.replit
+.replitignore
+.replit-artifact
+replit.md
+
+# Local builds, videos & scratch files
+*.apk
+Onoot-Boutique-Pub-*.mp4
+scratch_*

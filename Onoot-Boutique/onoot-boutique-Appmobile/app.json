@@ -2,17 +2,25 @@
   "expo": {
     "name": "Onoot Boutique",
     "slug": "onoot-boutique-appmobile",
-    "version": "1.0.0",
+    "version": "1.3.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "onootboutique",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.onoot.boutique"
+      "bundleIdentifier": "com.onoot.boutique",
+      "buildNumber": "6"
     },
     "android": {
       "package": "com.onoot.boutique",
+      "versionCode": 6,
+      "allowBackup": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
@@ -32,6 +40,23 @@
           "image": "./assets/images/splash-icon.png",
           "resizeMode": "contain",
           "backgroundColor": "#FFFFFF"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "usesCleartextTraffic": false
+          }
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Onoot Boutique utilise votre position pour détecter automatiquement votre commune et vos frais de livraison."
         }
       ]
     ],

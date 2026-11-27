@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -6,12 +6,13 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  SafeAreaView,
   Alert,
   ActivityIndicator,
   Linking,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   User as UserIcon,
@@ -20,29 +21,23 @@ import {
   LogOut,
   LogIn,
   UserPlus,
-  Server,
-  Headphones,
   MessageCircle,
   PhoneCall,
   ChevronRight,
+  ChevronDown,
   ShieldCheck,
-  CheckCircle2,
-  AlertCircle,
   Package,
   MapPin,
   Building,
   Globe,
-  Calendar,
   Save,
-  Clock,
-  ExternalLink,
-  ChevronDown,
+  Info,
+  Edit3,
 } from 'lucide-react-native';
 import Colors from '../../constants/Colors';
 import { useAuth } from '../../src/contexts/AuthContext';
-import { getApiBaseUrl, setApiBaseUrl, apiClient, api, formatPrice } from '../../src/services/api';
+import { api } from '../../src/services/api';
 import { OnootLogo } from '../../components/OnootLogo';
-import { Order } from '../../src/types';
 
 const theme = Colors.light;
 
@@ -50,30 +45,21 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout, refreshUser } = useAuth();
 
-  // Active Tab: 'info' | 'orders' | 'support'
-  const [activeTab, setActiveTab] = useState<'info' | 'orders' | 'support'>('info');
-
-  // Form Fields for User Profile
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [address, setAddress] = useState(user?.address || '');
   const [city, setCity] = useState(user?.city || 'Abidjan');
   const [country, setCountry] = useState(user?.country || "Côte d'Ivoire");
   const [isSaving, setIsSaving] = useState(false);
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [ordersCount, setOrdersCount] = useState<number>(0);
 
-  // User Orders
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [isLoadingOrders, setIsLoadingOrders] = useState(false);
-
-  // Server URL settings (Advanced / Developer mode)
-  const [showServerConfig, setShowServerConfig] = useState(false);
-  const [serverUrl, setServerUrl] = useState('');
-  const [isTestingServer, setIsTestingServer] = useState(false);
-  const [serverStatus, setServerStatus] = useState<string | null>(null);
-
-  useEffect(() => {
-    getApiBaseUrl().then(setServerUrl);
-  }, []);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollToEditField = (offset: number) => {
+    setTimeout(() => {
+      scrollViewRef.current?.scrollTo({ y: offset, animated: true });
+    }, 120);
+  };
 
   useEffect(() => {
     if (user) {
@@ -83,19 +69,19 @@ export default function ProfileScreen() {
       setCity(user.city || 'Abidjan');
       setCountry(user.country || "Côte d'Ivoire");
 
-      // Load user orders
-      setIsLoadingOrders(true);
-      api.getUserOrders({ userId: user.id, email: user.email, phone: user.phone })
-        .then((data) => setOrders(data))
-        .catch(() => {})
-        .finally(() => setIsLoadingOrders(false));
+      api
+        .getUserOrders({ userId: user.id, email: user.email, phone: user.phone })
+        .then((data) => setOrdersCount(Array.isArray(data) ? data.length : 0))
+        .catch(() => {});
+    } else {
+      setOrdersCount(0);
     }
-  }, [user]);
+  }, [user?.id, user?.name, user?.phone, user?.address, user?.city]);
 
   const handleSaveProfile = async () => {
     if (!user) return;
     if (!name.trim()) {
-      Alert.alert('Erreur', 'Veuillez saisir votre nom.');
+      Alert.alert('Champ requis', 'Veuillez saisir votre nom complet.');
       return;
     }
 
@@ -111,43 +97,27 @@ export default function ProfileScreen() {
 
       if (updated) {
         await refreshUser();
-        Alert.alert('Succès', 'Vos informations ont été mises à jour avec succès !');
-      } else {
-        Alert.alert('Succès', 'Informations enregistrées localement.');
       }
-    } catch (err: any) {
-      Alert.alert('Erreur', 'Impossible de mettre à jour le profil.');
+      setIsEditOpen(false);
+      Alert.alert('Profil mis à jour', 'Vos informations ont bien été enregistrées.');
+    } catch {
+      Alert.alert('Erreur', 'Impossible de mettre à jour votre profil pour le moment.');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleSaveServerUrl = async () => {
-    if (!serverUrl.trim()) return;
-    try {
-      await setApiBaseUrl(serverUrl.trim());
-      Alert.alert('Succès', 'Adresse du serveur API mise à jour !');
-    } catch (e) {
-      Alert.alert('Erreur', 'Impossible de sauvegarder l\'adresse.');
-    }
-  };
-
-  const handleTestConnection = async () => {
-    setIsTestingServer(true);
-    setServerStatus(null);
-    try {
-      await setApiBaseUrl(serverUrl.trim());
-      const res = await apiClient.get('/api/health', { timeout: 4000 });
-      if (res.status === 200) {
-        setServerStatus('Connecté au serveur Onoot avec succès (200 OK)');
-      } else {
-        setServerStatus(`Réponse : code ${res.status}`);
-      }
-    } catch (e: any) {
-      setServerStatus(`Échec : ${e.message || 'Serveur injoignable'}`);
-    } finally {
-      setIsTestingServer(false);
-    }
+  const handleLogout = () => {
+    Alert.alert('Déconnexion', 'Voulez-vous vraiment vous déconnecter de votre compte ?', [
+      { text: 'Annuler', style: 'cancel' },
+      {
+        text: 'Se déconnecter',
+        style: 'destructive',
+        onPress: async () => {
+          await logout();
+        },
+      },
+    ]);
   };
 
   const openWhatsApp = () => {
@@ -159,408 +129,335 @@ export default function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        {/* Header with Official Logo */}
-        <View style={styles.header}>
-          <OnootLogo size="md" />
-        </View>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      {/* Fixed Pro Header */}
+      <View style={styles.header}>
+        <OnootLogo size="md" />
+        {user ? (
+          <TouchableOpacity
+            style={styles.headerLogoutBtn}
+            onPress={handleLogout}
+            activeOpacity={0.75}
+          >
+            <LogOut size={18} color="#DC2626" strokeWidth={2.2} />
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
-        {/* User Card if Authenticated */}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0}
+      >
+        <ScrollView
+          ref={scrollViewRef}
+          style={styles.container}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 260 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={true}
+        >
         {user ? (
           <>
-            {/* 1. Profile Banner (Inspired by Web Profile) */}
-            <View style={styles.profileBanner}>
+            {/* 1. Executive Profile Card */}
+            <View style={styles.profileCard}>
               <View style={styles.avatarCircle}>
                 <Text style={styles.avatarInitial}>
-                  {user.name ? user.name.charAt(0).toUpperCase() : 'U'}
+                  {user.name ? user.name.trim().charAt(0).toUpperCase() : 'O'}
                 </Text>
               </View>
 
-              <View style={styles.bannerInfo}>
+              <View style={styles.profileInfo}>
                 <View style={styles.nameRow}>
-                  <Text style={styles.bannerName}>{user.name}</Text>
-                  <View style={styles.verifiedBadge}>
-                    <ShieldCheck size={13} color="#15803D" strokeWidth={2.5} />
-                    <Text style={styles.verifiedBadgeText}>Client Vérifié</Text>
+                  <Text style={styles.profileName} numberOfLines={1}>
+                    {user.name}
+                  </Text>
+                  <View style={styles.verifiedPill}>
+                    <ShieldCheck size={12} color="#15803D" strokeWidth={2.5} />
+                    <Text style={styles.verifiedText}>Vérifié</Text>
                   </View>
                 </View>
 
-                <View style={styles.contactLine}>
+                <View style={styles.metaRow}>
                   <Mail size={13} color="#64748B" />
-                  <Text style={styles.contactText}>{user.email}</Text>
+                  <Text style={styles.metaText} numberOfLines={1}>
+                    {user.email}
+                  </Text>
                 </View>
 
                 {user.phone ? (
-                  <View style={styles.contactLine}>
+                  <View style={styles.metaRow}>
                     <Phone size={13} color="#64748B" />
-                    <Text style={styles.contactText}>{user.phone}</Text>
+                    <Text style={styles.metaText} numberOfLines={1}>
+                      {user.phone}
+                    </Text>
                   </View>
                 ) : null}
               </View>
             </View>
 
-            {/* 2. Account Stats Cards Row */}
-            <View style={styles.statsRow}>
-              <View style={styles.statCard}>
-                <Package size={20} color="#E87C2A" strokeWidth={2.2} />
-                <Text style={styles.statValue}>{orders.length}</Text>
-                <Text style={styles.statLabel}>Commandes</Text>
-              </View>
-
-              <View style={styles.statCard}>
-                <ShieldCheck size={20} color="#10B981" strokeWidth={2.2} />
-                <Text style={styles.statValue}>Vérifié</Text>
-                <Text style={styles.statLabel}>Statut Compte</Text>
-              </View>
-
-              <View style={styles.statCard}>
-                <MapPin size={20} color="#3B82F6" strokeWidth={2.2} />
-                <Text style={styles.statValue}>{city || 'Abidjan'}</Text>
-                <Text style={styles.statLabel}>Zone de livraison</Text>
-              </View>
-            </View>
-
-            {/* 3. Navigation Tabs (Mes Informations | Mes Commandes | Support) */}
-            <View style={styles.tabsContainer}>
+            {/* 2. Quick Summary Cards (Clean 2-column grid) */}
+            <View style={styles.quickGrid}>
               <TouchableOpacity
-                style={[styles.tabBtn, activeTab === 'info' && styles.tabBtnActive]}
-                onPress={() => setActiveTab('info')}
+                style={styles.quickCard}
+                activeOpacity={0.85}
+                onPress={() => router.push('/(tabs)/orders')}
               >
-                <Text style={[styles.tabBtnText, activeTab === 'info' && styles.tabBtnTextActive]}>
-                  Mes Informations
+                <View style={[styles.quickIconWrap, { backgroundColor: '#FFF7ED' }]}>
+                  <Package size={20} color={theme.primary} strokeWidth={2.2} />
+                </View>
+                <Text style={styles.quickValue}>{ordersCount}</Text>
+                <Text style={styles.quickLabel} numberOfLines={1}>
+                  Commandes
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.tabBtn, activeTab === 'orders' && styles.tabBtnActive]}
-                onPress={() => setActiveTab('orders')}
+                style={styles.quickCard}
+                activeOpacity={0.85}
+                onPress={() => setIsEditOpen((prev) => !prev)}
               >
-                <Text style={[styles.tabBtnText, activeTab === 'orders' && styles.tabBtnTextActive]}>
-                  Mes Commandes ({orders.length})
+                <View style={[styles.quickIconWrap, { backgroundColor: '#EFF6FF' }]}>
+                  <MapPin size={20} color="#0284C7" strokeWidth={2.2} />
+                </View>
+                <Text style={styles.quickValue} numberOfLines={1}>
+                  {city || 'Abidjan'}
                 </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.tabBtn, activeTab === 'support' && styles.tabBtnActive]}
-                onPress={() => setActiveTab('support')}
-              >
-                <Text style={[styles.tabBtnText, activeTab === 'support' && styles.tabBtnTextActive]}>
-                  Assistance
+                <Text style={styles.quickLabel} numberOfLines={1}>
+                  Zone de livraison
                 </Text>
               </TouchableOpacity>
             </View>
 
-            {/* TAB CONTENT 1: MES INFORMATIONS */}
-            {activeTab === 'info' && (
-              <View style={styles.tabContentCard}>
-                <Text style={styles.formSectionTitle}>Informations Personnelles</Text>
-
-                <Text style={styles.inputLabel}>Nom & Prénom *</Text>
-                <View style={styles.inputWithIcon}>
-                  <UserIcon size={16} color="#94A3B8" />
-                  <TextInput
-                    style={styles.fieldInput}
-                    value={name}
-                    onChangeText={setName}
-                    placeholder="Votre nom complet"
-                    placeholderTextColor="#94A3B8"
-                  />
+            {/* 3. Account & Info Section */}
+            <Text style={styles.groupTitle}>MON COMPTE</Text>
+            <View style={styles.menuCard}>
+              <TouchableOpacity
+                style={styles.menuRow}
+                activeOpacity={0.75}
+                onPress={() => setIsEditOpen((prev) => !prev)}
+              >
+                <View style={[styles.menuIcon, { backgroundColor: '#FFF7ED' }]}>
+                  <Edit3 size={18} color={theme.primary} strokeWidth={2.2} />
                 </View>
-
-                <Text style={styles.inputLabel}>Numéro de Téléphone</Text>
-                <View style={styles.inputWithIcon}>
-                  <Phone size={16} color="#94A3B8" />
-                  <TextInput
-                    style={styles.fieldInput}
-                    value={phone}
-                    onChangeText={setPhone}
-                    placeholder="Ex: 0700000000"
-                    keyboardType="phone-pad"
-                    placeholderTextColor="#94A3B8"
-                  />
+                <View style={styles.menuTextCol}>
+                  <Text style={styles.menuTitle}>Informations personnelles</Text>
+                  <Text style={styles.menuSub} numberOfLines={1}>
+                    Nom, téléphone et adresse de livraison
+                  </Text>
                 </View>
-
-                <Text style={styles.inputLabel}>Adresse de livraison & Repère</Text>
-                <View style={styles.inputWithIcon}>
-                  <MapPin size={16} color="#94A3B8" />
-                  <TextInput
-                    style={styles.fieldInput}
-                    value={address}
-                    onChangeText={setAddress}
-                    placeholder="Ex: Cocody Angré 8ème tranche, après le pont"
-                    placeholderTextColor="#94A3B8"
-                  />
-                </View>
-
-                <View style={styles.rowFields}>
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={styles.inputLabel}>Commune / Ville</Text>
-                    <View style={styles.inputWithIcon}>
-                      <Building size={16} color="#94A3B8" />
-                      <TextInput
-                        style={styles.fieldInput}
-                        value={city}
-                        onChangeText={setCity}
-                        placeholder="Ex: Cocody"
-                        placeholderTextColor="#94A3B8"
-                      />
-                    </View>
-                  </View>
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.inputLabel}>Pays</Text>
-                    <View style={styles.inputWithIcon}>
-                      <Globe size={16} color="#94A3B8" />
-                      <TextInput
-                        style={styles.fieldInput}
-                        value={country}
-                        onChangeText={setCountry}
-                        placeholder="Côte d'Ivoire"
-                        placeholderTextColor="#94A3B8"
-                      />
-                    </View>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={[styles.saveBtn, isSaving && { opacity: 0.7 }]}
-                  disabled={isSaving}
-                  onPress={handleSaveProfile}
-                >
-                  {isSaving ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <>
-                      <Save size={16} color="#FFFFFF" strokeWidth={2.2} />
-                      <Text style={styles.saveBtnText}>Enregistrer les modifications</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {/* TAB CONTENT 2: MES COMMANDES */}
-            {activeTab === 'orders' && (
-              <View style={styles.tabContentCard}>
-                <Text style={styles.formSectionTitle}>Historique de mes commandes</Text>
-
-                {isLoadingOrders ? (
-                  <View style={styles.loadingWrap}>
-                    <ActivityIndicator size="small" color="#E87C2A" />
-                    <Text style={styles.loadingText}>Chargement de vos commandes...</Text>
-                  </View>
-                ) : orders.length === 0 ? (
-                  <View style={styles.emptyOrdersWrap}>
-                    <Package size={40} color="#CBD5E1" strokeWidth={1.5} />
-                    <Text style={styles.emptyOrdersTitle}>Aucune commande pour le moment</Text>
-                    <Text style={styles.emptyOrdersSub}>
-                      Vos commandes passées sur l'application apparaîtront ici avec leur ticket de suivi.
-                    </Text>
-                    <TouchableOpacity
-                      style={styles.browseStoreBtn}
-                      onPress={() => router.push('/(tabs)/catalog')}
-                    >
-                      <Text style={styles.browseStoreBtnText}>Explorer la boutique</Text>
-                    </TouchableOpacity>
-                  </View>
+                {isEditOpen ? (
+                  <ChevronDown size={18} color="#94A3B8" />
                 ) : (
-                  <View style={{ gap: 12 }}>
-                    {orders.map((ord) => (
-                      <TouchableOpacity
-                        key={ord.id || ord._id}
-                        style={styles.orderCard}
-                        onPress={() =>
-                          router.push({
-                            pathname: `/order/${ord.id || ord.orderNumber}` as any,
-                            params: { orderData: JSON.stringify(ord) },
-                          })
-                        }
-                      >
-                        <View style={styles.orderCardHeader}>
-                          <View>
-                            <Text style={styles.orderNumber}>
-                              #{ord.orderNumber || (ord.id ? ord.id.slice(-6).toUpperCase() : 'CMD')}
-                            </Text>
-                            <Text style={styles.orderDate}>
-                              {ord.createdAt ? new Date(ord.createdAt).toLocaleDateString('fr-FR') : 'Date récente'}
-                            </Text>
-                          </View>
-                          <View
-                            style={[
-                              styles.orderStatusBadge,
-                              ord.status === 'Livrée'
-                                ? styles.statusDelivered
-                                : ord.status === 'Confirmée'
-                                ? styles.statusConfirmed
-                                : styles.statusPending,
-                            ]}
-                          >
-                            <Text style={styles.orderStatusText}>{ord.status || 'En attente'}</Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.orderCardBody}>
-                          <Text style={styles.orderItemsCount}>
-                            {ord.items?.length || 1} article{(ord.items?.length || 1) > 1 ? 's' : ''} • {ord.city || 'Abidjan'}
-                          </Text>
-                          <Text style={styles.orderTotal}>{formatPrice(ord.totalAmount)}</Text>
-                        </View>
-
-                        <View style={styles.orderCardFooter}>
-                          <Text style={styles.orderTicketLink}>Suivre la commande</Text>
-                          <ChevronRight size={14} color="#E87C2A" />
-                        </View>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
+                  <ChevronRight size={18} color="#94A3B8" />
                 )}
-              </View>
-            )}
+              </TouchableOpacity>
 
-            {/* TAB CONTENT 3: ASSISTANCE & PARAMÈTRES */}
-            {activeTab === 'support' && (
-              <View style={styles.tabContentCard}>
-                <Text style={styles.formSectionTitle}>Support & Assistance Client</Text>
-
-                <TouchableOpacity style={styles.supportTile} onPress={openWhatsApp}>
-                  <View style={[styles.supportIconWrap, { backgroundColor: '#DCFCE7' }]}>
-                    <MessageCircle size={20} color="#15803D" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.supportTileTitle}>Service WhatsApp Officiel</Text>
-                    <Text style={styles.supportTileDesc}>Réponse rapide pour vos questions & livraisons</Text>
-                  </View>
-                  <ChevronRight size={16} color="#94A3B8" />
-                </TouchableOpacity>
-
-                <TouchableOpacity style={styles.supportTile} onPress={callSupport}>
-                  <View style={[styles.supportIconWrap, { backgroundColor: '#EFF6FF' }]}>
-                    <PhoneCall size={20} color="#2563EB" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.supportTileTitle}>Ligne Téléphonique</Text>
-                    <Text style={styles.supportTileDesc}>+225 05 03 64 83 12 (Appel direct)</Text>
-                  </View>
-                  <ChevronRight size={16} color="#94A3B8" />
-                </TouchableOpacity>
-
-                {/* Collapsible Server Configuration for Developers */}
-                <TouchableOpacity
-                  style={styles.accordionHeader}
-                  onPress={() => setShowServerConfig(!showServerConfig)}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Server size={16} color="#64748B" />
-                    <Text style={styles.accordionTitle}>Paramètres Réseau & API</Text>
-                  </View>
-                  <ChevronDown
-                    size={16}
-                    color="#64748B"
-                    style={showServerConfig ? { transform: [{ rotate: '180deg' }] } : {}}
-                  />
-                </TouchableOpacity>
-
-                {showServerConfig && (
-                  <View style={styles.serverConfigBox}>
-                    <Text style={styles.serverConfigDesc}>
-                      Adresse du serveur API backend pour Expo Go :
-                    </Text>
+              {isEditOpen && (
+                <View style={styles.editForm}>
+                  <Text style={styles.inputLabel}>Nom & Prénom *</Text>
+                  <View style={styles.inputBox}>
+                    <UserIcon size={16} color="#94A3B8" />
                     <TextInput
-                      style={styles.serverInput}
-                      value={serverUrl}
-                      onChangeText={setServerUrl}
-                      placeholder="http://192.168.1.4:5005"
-                      autoCapitalize="none"
-                      autoCorrect={false}
+                      style={styles.fieldInput}
+                      value={name}
+                      onChangeText={setName}
+                      placeholder="Votre nom complet"
+                      placeholderTextColor="#94A3B8"
+                      onFocus={() => scrollToEditField(260)}
                     />
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                      <TouchableOpacity
-                        style={styles.serverTestBtn}
-                        onPress={handleTestConnection}
-                        disabled={isTestingServer}
-                      >
-                        {isTestingServer ? (
-                          <ActivityIndicator size="small" color="#E87C2A" />
-                        ) : (
-                          <Text style={styles.serverTestBtnText}>Tester</Text>
-                        )}
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.serverSaveBtn}
-                        onPress={handleSaveServerUrl}
-                      >
-                        <Text style={styles.serverSaveBtnText}>Enregistrer</Text>
-                      </TouchableOpacity>
-                    </View>
-                    {serverStatus && (
-                      <Text style={styles.serverStatusMsg}>{serverStatus}</Text>
-                    )}
                   </View>
-                )}
 
-                {/* Logout Button */}
-                <TouchableOpacity
-                  style={styles.logoutActionBtn}
-                  onPress={() => {
-                    Alert.alert(
-                      'Déconnexion',
-                      'Voulez-vous vraiment vous déconnecter de votre compte Onoot ?',
-                      [
-                        { text: 'Annuler', style: 'cancel' },
-                        { text: 'Se déconnecter', style: 'destructive', onPress: () => logout() },
-                      ]
-                    );
-                  }}
-                >
-                  <LogOut size={16} color="#EF4444" strokeWidth={2.2} />
-                  <Text style={styles.logoutActionBtnText}>Se déconnecter du compte</Text>
-                </TouchableOpacity>
-              </View>
-            )}
+                  <Text style={styles.inputLabel}>Numéro de téléphone</Text>
+                  <View style={styles.inputBox}>
+                    <Phone size={16} color="#94A3B8" />
+                    <TextInput
+                      style={styles.fieldInput}
+                      value={phone}
+                      onChangeText={setPhone}
+                      placeholder="Ex: 05 03 64 83 12"
+                      keyboardType="phone-pad"
+                      placeholderTextColor="#94A3B8"
+                      onFocus={() => scrollToEditField(330)}
+                    />
+                  </View>
+
+                  <Text style={styles.inputLabel}>Adresse de livraison</Text>
+                  <View style={styles.inputBox}>
+                    <MapPin size={16} color="#94A3B8" />
+                    <TextInput
+                      style={styles.fieldInput}
+                      value={address}
+                      onChangeText={setAddress}
+                      placeholder="Ex: Cocody Angré 8ème tranche"
+                      placeholderTextColor="#94A3B8"
+                      onFocus={() => scrollToEditField(400)}
+                    />
+                  </View>
+
+                  <View style={styles.twoCols}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>Commune / Ville</Text>
+                      <View style={styles.inputBox}>
+                        <Building size={15} color="#94A3B8" />
+                        <TextInput
+                          style={styles.fieldInput}
+                          value={city}
+                          onChangeText={setCity}
+                          placeholder="Abidjan"
+                          placeholderTextColor="#94A3B8"
+                          onFocus={() => scrollToEditField(470)}
+                        />
+                      </View>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>Pays</Text>
+                      <View style={styles.inputBox}>
+                        <Globe size={15} color="#94A3B8" />
+                        <TextInput
+                          style={styles.fieldInput}
+                          value={country}
+                          onChangeText={setCountry}
+                          placeholder="Côte d'Ivoire"
+                          placeholderTextColor="#94A3B8"
+                          onFocus={() => scrollToEditField(470)}
+                        />
+                      </View>
+                    </View>
+                  </View>
+
+                  <TouchableOpacity
+                    style={[styles.saveBtn, isSaving && { opacity: 0.7 }]}
+                    onPress={handleSaveProfile}
+                    disabled={isSaving}
+                    activeOpacity={0.85}
+                  >
+                    {isSaving ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Save size={16} color="#FFFFFF" strokeWidth={2.2} />
+                        <Text style={styles.saveBtnText}>Enregistrer</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              <View style={styles.divider} />
+
+              <TouchableOpacity
+                style={styles.menuRow}
+                activeOpacity={0.75}
+                onPress={() => router.push('/(tabs)/orders')}
+              >
+                <View style={[styles.menuIcon, { backgroundColor: '#ECFDF5' }]}>
+                  <Package size={18} color={theme.brandGreen} strokeWidth={2.2} />
+                </View>
+                <View style={styles.menuTextCol}>
+                  <Text style={styles.menuTitle}>Historique des commandes</Text>
+                  <Text style={styles.menuSub}>Suivi en direct et gestion</Text>
+                </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            {/* 4. Support & Info */}
+            <Text style={styles.groupTitle}>ASSISTANCE & INFOS</Text>
+            <View style={styles.menuCard}>
+              <TouchableOpacity style={styles.menuRow} activeOpacity={0.75} onPress={openWhatsApp}>
+                <View style={[styles.menuIcon, { backgroundColor: '#ECFDF5' }]}>
+                  <MessageCircle size={18} color="#16A34A" strokeWidth={2.2} />
+                </View>
+                <View style={styles.menuTextCol}>
+                  <Text style={styles.menuTitle}>WhatsApp Onoot Boutique</Text>
+                  <Text style={styles.menuSub}>+225 05 03 64 83 12</Text>
+                </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </TouchableOpacity>
+
+              <View style={styles.divider} />
+
+              <TouchableOpacity style={styles.menuRow} activeOpacity={0.75} onPress={callSupport}>
+                <View style={[styles.menuIcon, { backgroundColor: '#EFF6FF' }]}>
+                  <PhoneCall size={18} color="#0284C7" strokeWidth={2.2} />
+                </View>
+                <View style={styles.menuTextCol}>
+                  <Text style={styles.menuTitle}>Appeler le service client</Text>
+                  <Text style={styles.menuSub}>Disponible 7j/7</Text>
+                </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </TouchableOpacity>
+
+              <View style={styles.divider} />
+
+              <TouchableOpacity
+                style={styles.menuRow}
+                activeOpacity={0.75}
+                onPress={() => router.push('/modal')}
+              >
+                <View style={[styles.menuIcon, { backgroundColor: '#F1F5F9' }]}>
+                  <Info size={18} color="#475569" strokeWidth={2.2} />
+                </View>
+                <View style={styles.menuTextCol}>
+                  <Text style={styles.menuTitle}>À propos d'Onoot Boutique</Text>
+                  <Text style={styles.menuSub}>Version 1.3.2</Text>
+                </View>
+                <ChevronRight size={18} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            {/* 5. Clean Logout Button */}
+            <TouchableOpacity style={styles.logoutBtn} activeOpacity={0.85} onPress={handleLogout}>
+              <LogOut size={17} color="#DC2626" strokeWidth={2.2} />
+              <Text style={styles.logoutBtnText}>Se déconnecter</Text>
+            </TouchableOpacity>
           </>
         ) : (
-          /* Dedicated Guest Welcome Card */
+          /* Logged-out Pro Welcome Card */
           <View style={styles.guestCard}>
-            <View style={styles.guestIconWrap}>
-              <UserIcon size={36} color="#E87C2A" strokeWidth={2} />
+            <View style={styles.guestIconCircle}>
+              <UserIcon size={32} color={theme.primary} strokeWidth={2} />
             </View>
             <Text style={styles.guestTitle}>Bienvenue sur Onoot Boutique</Text>
             <Text style={styles.guestDesc}>
-              Connectez-vous pour retrouver vos commandes, enregistrer vos adresses et profiter de la livraison express partout en Côte d'Ivoire.
+              Connectez-vous pour suivre vos commandes, enregistrer votre adresse et commander en un clic partout en Côte d'Ivoire.
             </Text>
 
             <TouchableOpacity
-              style={styles.loginBtn}
+              style={styles.primaryBtn}
+              activeOpacity={0.85}
               onPress={() => router.push('/login')}
             >
               <LogIn size={18} color="#FFFFFF" strokeWidth={2.2} />
-              <Text style={styles.loginBtnText}>Se connecter</Text>
+              <Text style={styles.primaryBtnText}>Se connecter</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={styles.registerBtn}
+              style={styles.secondaryBtn}
+              activeOpacity={0.85}
               onPress={() => router.push('/register')}
             >
-              <UserPlus size={18} color="#E87C2A" strokeWidth={2.2} />
-              <Text style={styles.registerBtnText}>Créer un nouveau compte</Text>
+              <UserPlus size={18} color={theme.primary} strokeWidth={2.2} />
+              <Text style={styles.secondaryBtnText}>Créer un nouveau compte</Text>
             </TouchableOpacity>
 
             <View style={styles.guestSupportRow}>
-              <TouchableOpacity style={styles.guestSupportTile} onPress={openWhatsApp}>
-                <MessageCircle size={16} color="#15803D" />
-                <Text style={styles.guestSupportText}>Aide WhatsApp</Text>
+              <TouchableOpacity style={styles.supportChip} onPress={openWhatsApp}>
+                <MessageCircle size={15} color="#16A34A" />
+                <Text style={styles.supportChipText}>WhatsApp</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.guestSupportTile} onPress={callSupport}>
-                <PhoneCall size={16} color="#2563EB" />
-                <Text style={styles.guestSupportText}>Appel Direct</Text>
+              <TouchableOpacity style={styles.supportChip} onPress={callSupport}>
+                <PhoneCall size={15} color="#0284C7" />
+                <Text style={styles.supportChipText}>Appel Direct</Text>
               </TouchableOpacity>
             </View>
           </View>
         )}
 
-        <View style={{ height: 40 }} />
-      </ScrollView>
+        <View style={{ height: 28 }} />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -569,517 +466,332 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'android' ? 30 : 0,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  headerLogoutBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   container: {
     flex: 1,
     backgroundColor: '#F8FAFC',
   },
-  header: {
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+  scrollContent: {
+    padding: 16,
   },
-
-  /* BANNER */
-  profileBanner: {
+  profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 14,
   },
   avatarCircle: {
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#FFF7ED',
-    borderWidth: 2,
-    borderColor: '#FFEDD5',
+    backgroundColor: '#E87C2A',
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarInitial: {
     fontSize: 24,
     fontWeight: '900',
-    color: '#E87C2A',
+    color: '#FFFFFF',
   },
-  bannerInfo: {
+  profileInfo: {
     flex: 1,
-    marginLeft: 14,
+    minWidth: 0,
   },
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    flexWrap: 'wrap',
     marginBottom: 4,
   },
-  bannerName: {
+  profileName: {
     fontSize: 17,
-    fontWeight: '900',
+    fontWeight: '800',
     color: '#0F172A',
+    flexShrink: 1,
   },
-  verifiedBadge: {
+  verifiedPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
     gap: 3,
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+    flexShrink: 0,
   },
-  verifiedBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
+  verifiedText: {
+    fontSize: 11,
+    fontWeight: '700',
     color: '#15803D',
   },
-  contactLine: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     marginTop: 2,
   },
-  contactText: {
+  metaText: {
+    fontSize: 13,
+    color: '#64748B',
+    flexShrink: 1,
+  },
+  quickGrid: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 14,
+  },
+  quickCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'flex-start',
+  },
+  quickIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  quickValue: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  quickLabel: {
     fontSize: 12,
     color: '#64748B',
+    marginTop: 2,
+    fontWeight: '600',
   },
-
-  /* STATS ROW */
-  statsRow: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    marginHorizontal: 16,
-    marginTop: 14,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  statCard: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  statValue: {
-    fontSize: 14,
-    fontWeight: '900',
-    color: '#0F172A',
-    marginTop: 4,
-  },
-  statLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#94A3B8',
-    marginTop: 1,
-  },
-
-  /* TABS */
-  tabsContainer: {
-    flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
-    marginHorizontal: 16,
-    marginTop: 14,
-    borderRadius: 12,
-    padding: 4,
-    gap: 4,
-  },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    alignItems: 'center',
-    borderRadius: 9,
-  },
-  tabBtnActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  tabBtnText: {
+  groupTitle: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  tabBtnTextActive: {
-    color: '#E87C2A',
     fontWeight: '800',
+    color: '#94A3B8',
+    letterSpacing: 1.2,
+    marginTop: 22,
+    marginBottom: 8,
+    marginLeft: 4,
   },
-
-  /* TAB CARD CONTENT */
-  tabContentCard: {
+  menuCard: {
     backgroundColor: '#FFFFFF',
-    marginHorizontal: 16,
-    marginTop: 12,
-    borderRadius: 14,
-    padding: 16,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    overflow: 'hidden',
   },
-  formSectionTitle: {
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 12,
+  },
+  menuIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  menuTitle: {
     fontSize: 15,
-    fontWeight: '900',
+    fontWeight: '700',
     color: '#0F172A',
-    marginBottom: 12,
+  },
+  menuSub: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginLeft: 64,
+  },
+  editForm: {
+    paddingHorizontal: 14,
+    paddingBottom: 16,
+    paddingTop: 4,
+    backgroundColor: '#F8FAFC',
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
   inputLabel: {
     fontSize: 12,
     fontWeight: '700',
     color: '#475569',
-    marginTop: 8,
-    marginBottom: 4,
+    marginTop: 12,
+    marginBottom: 6,
   },
-  inputWithIcon: {
+  inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
+    height: 44,
+    gap: 8,
   },
   fieldInput: {
     flex: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    fontSize: 13,
-    color: '#1E293B',
+    fontSize: 14,
+    color: '#0F172A',
   },
-  rowFields: {
+  twoCols: {
     flexDirection: 'row',
+    gap: 10,
   },
   saveBtn: {
+    marginTop: 16,
+    backgroundColor: theme.primary,
+    borderRadius: 12,
+    height: 46,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#E87C2A',
-    paddingVertical: 12,
-    borderRadius: 10,
     gap: 8,
-    marginTop: 16,
   },
   saveBtnText: {
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
   },
-
-  /* ORDERS TAB */
-  loadingWrap: {
-    alignItems: 'center',
-    paddingVertical: 20,
-    gap: 8,
-  },
-  loadingText: {
-    fontSize: 12,
-    color: '#64748B',
-  },
-  emptyOrdersWrap: {
-    alignItems: 'center',
-    paddingVertical: 24,
-    gap: 8,
-  },
-  emptyOrdersTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  emptyOrdersSub: {
-    fontSize: 12,
-    color: '#64748B',
-    textAlign: 'center',
-    paddingHorizontal: 16,
-    lineHeight: 18,
-  },
-  browseStoreBtn: {
-    marginTop: 8,
-    backgroundColor: '#FFF7ED',
-    borderWidth: 1,
-    borderColor: '#FFEDD5',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  browseStoreBtnText: {
-    color: '#E87C2A',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  orderCard: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  orderCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    paddingBottom: 8,
-    marginBottom: 8,
-  },
-  orderNumber: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  orderDate: {
-    fontSize: 11,
-    color: '#94A3B8',
-  },
-  orderStatusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  statusDelivered: {
-    backgroundColor: '#DCFCE7',
-  },
-  statusConfirmed: {
-    backgroundColor: '#E0F2FE',
-  },
-  statusPending: {
-    backgroundColor: '#FEF3C7',
-  },
-  orderStatusText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#1E293B',
-  },
-  orderCardBody: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  orderItemsCount: {
-    fontSize: 12,
-    color: '#64748B',
-  },
-  orderTotal: {
-    fontSize: 14,
-    fontWeight: '900',
-    color: '#E87C2A',
-  },
-  orderCardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 2,
-    paddingTop: 4,
-  },
-  orderTicketLink: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#E87C2A',
-  },
-
-  /* SUPPORT TILES */
-  supportTile: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-    gap: 12,
-  },
-  supportIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  supportTileTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  supportTileDesc: {
-    fontSize: 11,
-    color: '#64748B',
-    marginTop: 1,
-  },
-  accordionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    marginTop: 6,
-  },
-  accordionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  serverConfigBox: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 10,
-  },
-  serverConfigDesc: {
-    fontSize: 11,
-    color: '#64748B',
-    marginBottom: 6,
-  },
-  serverInput: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    fontSize: 12,
-  },
-  serverTestBtn: {
-    flex: 1,
-    backgroundColor: '#FFF7ED',
-    borderWidth: 1,
-    borderColor: '#FFEDD5',
-    paddingVertical: 6,
-    alignItems: 'center',
-    borderRadius: 6,
-  },
-  serverTestBtnText: {
-    color: '#E87C2A',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  serverSaveBtn: {
-    flex: 1,
-    backgroundColor: '#E87C2A',
-    paddingVertical: 6,
-    alignItems: 'center',
-    borderRadius: 6,
-  },
-  serverSaveBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  serverStatusMsg: {
-    fontSize: 11,
-    color: '#15803D',
-    marginTop: 6,
-  },
-  logoutActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+  logoutBtn: {
+    marginTop: 20,
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: '#FEE2E2',
-    paddingVertical: 12,
-    borderRadius: 10,
-    gap: 8,
-    marginTop: 16,
-  },
-  logoutActionBtnText: {
-    color: '#EF4444',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-
-  /* GUEST CARD */
-  guestCard: {
-    backgroundColor: '#FFFFFF',
-    marginHorizontal: 16,
-    marginTop: 20,
-    borderRadius: 16,
-    padding: 24,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  guestIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#FFF7ED',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  guestTitle: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: '#0F172A',
-    marginBottom: 6,
-  },
-  guestDesc: {
-    fontSize: 12,
-    color: '#64748B',
-    textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: 20,
-  },
-  loginBtn: {
+    borderColor: '#FECACA',
+    borderRadius: 14,
+    height: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#E87C2A',
+    gap: 8,
+  },
+  logoutBtnText: {
+    color: '#DC2626',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  guestCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  guestIconCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: '#FFF7ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  guestTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  guestDesc: {
+    fontSize: 14,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 22,
+  },
+  primaryBtn: {
     width: '100%',
-    paddingVertical: 12,
-    borderRadius: 10,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: theme.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
     marginBottom: 10,
   },
-  loginBtnText: {
+  primaryBtnText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
   },
-  registerBtn: {
+  secondaryBtn: {
+    width: '100%',
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1.5,
+    borderColor: '#FED7AA',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFF7ED',
-    borderWidth: 1,
-    borderColor: '#FFEDD5',
-    width: '100%',
-    paddingVertical: 12,
-    borderRadius: 10,
     gap: 8,
-    marginBottom: 14,
   },
-  registerBtnText: {
-    color: '#E87C2A',
-    fontSize: 14,
+  secondaryBtnText: {
+    color: theme.primary,
+    fontSize: 15,
     fontWeight: '800',
   },
   guestSupportRow: {
     flexDirection: 'row',
-    gap: 12,
-    marginTop: 6,
+    gap: 10,
+    marginTop: 18,
+    width: '100%',
   },
-  guestSupportTile: {
+  supportChip: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    height: 40,
+    borderRadius: 12,
     backgroundColor: '#F8FAFC',
-    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  guestSupportText: {
-    fontSize: 12,
+  supportChipText: {
+    fontSize: 13,
     fontWeight: '700',
-    color: '#475569',
+    color: '#334155',
   },
 });

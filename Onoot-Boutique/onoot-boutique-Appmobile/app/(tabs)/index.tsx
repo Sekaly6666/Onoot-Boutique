@@ -9,9 +9,9 @@ import {
   TextInput,
   Dimensions,
   RefreshControl,
-  SafeAreaView,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   Search,
@@ -159,32 +159,32 @@ export default function HomeScreen() {
   const featuredProducts = products.slice(0, 8);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      {/* Fixed Top Header with Official Onoot Logo & Cart */}
+      <View style={styles.header}>
+        <OnootLogo size="md" />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <TouchableOpacity
+            style={styles.headerCartButton}
+            onPress={() => router.push('/(tabs)/cart')}
+          >
+            <ShoppingCart size={21} color="#1E293B" strokeWidth={2.2} />
+            {totalCount > 0 && (
+              <View style={styles.headerCartBadge}>
+                <Text style={styles.headerCartBadgeText}>
+                  {totalCount > 99 ? '99+' : totalCount}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
       <ScrollView
         style={styles.container}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[theme.primary]} />}
       >
-        {/* Top Header with Official Onoot Logo & Actions */}
-        <View style={styles.header}>
-          <OnootLogo size="md" />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <TouchableOpacity
-              style={styles.headerCartButton}
-              onPress={() => router.push('/(tabs)/cart')}
-            >
-              <ShoppingCart size={21} color="#1E293B" strokeWidth={2.2} />
-              {totalCount > 0 && (
-                <View style={styles.headerCartBadge}>
-                  <Text style={styles.headerCartBadgeText}>
-                    {totalCount > 99 ? '99+' : totalCount}
-                  </Text>
-                </View>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-
         {/* Search Bar with Lucide Search */}
         <View style={styles.searchContainer}>
           <Search size={18} color="#94A3B8" style={styles.searchIcon} />
@@ -229,9 +229,15 @@ export default function HomeScreen() {
               <Text style={[styles.heroTitle, slide.darkText && { color: '#0F172A' }]}>{slide.title}</Text>
               <Text style={[styles.heroSubtitle, slide.darkText && { color: '#334155' }]}>{slide.subtitle}</Text>
               <View style={styles.heroFooter}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <View style={styles.heroTagWrap}>
                   <Zap size={13} color={slide.darkText ? '#B45309' : '#FFFFFF'} strokeWidth={2.5} />
-                  <Text style={[styles.heroTag, slide.darkText && { color: '#0F172A' }]}>{slide.tag}</Text>
+                  <Text
+                    style={[styles.heroTag, slide.darkText && { color: '#0F172A' }]}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {slide.tag}
+                  </Text>
                 </View>
                 <View style={[styles.heroButton, slide.darkText && { backgroundColor: '#0F172A' }]}>
                   <Text style={[styles.heroButtonText, slide.darkText && { color: '#FFFFFF' }]}>Découvrir</Text>
@@ -476,7 +482,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'android' ? 30 : 0,
   },
   container: {
     flex: 1,
@@ -592,13 +597,23 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 14,
+    gap: 10,
+  },
+  heroTagWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 0,
   },
   heroTag: {
+    flexShrink: 1,
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
   heroButton: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',

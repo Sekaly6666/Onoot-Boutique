@@ -6,7 +6,6 @@ import {
   ScrollView,
   Image,
   TouchableOpacity,
-  SafeAreaView,
   ActivityIndicator,
   Linking,
   Platform,
@@ -14,6 +13,7 @@ import {
   Share,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Clock,
@@ -43,6 +43,7 @@ const theme = Colors.light;
 
 export default function OrderTrackingScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id, orderData } = useLocalSearchParams();
 
   const [order, setOrder] = useState<Order | null>(null);
@@ -149,7 +150,7 @@ export default function OrderTrackingScreen() {
 
   if (isLoading && !order) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color="#E87C2A" />
           <Text style={styles.loadingText}>Chargement du suivi de commande...</Text>
@@ -160,7 +161,7 @@ export default function OrderTrackingScreen() {
 
   if (!order) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <View style={styles.centerContainer}>
           <AlertCircle size={48} color="#94A3B8" />
           <Text style={styles.notFoundTitle}>Commande introuvable</Text>
@@ -199,7 +200,7 @@ export default function OrderTrackingScreen() {
   const isInterior = city.toLowerCase().includes('intérieur') || city.toLowerCase().includes('interieur') || city.toLowerCase().includes('gare');
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
@@ -215,6 +216,7 @@ export default function OrderTrackingScreen() {
 
       <ScrollView
         style={styles.container}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 36 }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#E87C2A']} />
@@ -499,7 +501,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'android' ? 30 : 0,
   },
   header: {
     flexDirection: 'row',

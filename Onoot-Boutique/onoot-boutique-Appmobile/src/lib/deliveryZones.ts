@@ -215,87 +215,150 @@ export function getDeliveryZoneByCommune(commune?: string): DeliveryZone {
   return found || DELIVERY_ZONES[0];
 }
 
+function matchZoneFromText(
+  textToMatch: string,
+  detailFallback: string,
+  latitude: number,
+  longitude: number
+): { zone: DeliveryZone; addressDetails: string } | null {
+  const lower = textToMatch.toLowerCase();
+
+  // 1. Chercher dans les communes d'Abidjan & périphérie
+  for (const zone of DELIVERY_ZONES) {
+    if (zone.isInterior) continue;
+    for (const kw of zone.keywords) {
+      if (lower.includes(kw.toLowerCase())) {
+        return { zone, addressDetails: detailFallback || zone.commune };
+      }
+    }
+  }
+
+  // 2. Coordonnées dans le périmètre Grand Abidjan (~lat 5.15 - 5.50, lon -4.25 - -3.85)
+  if (latitude >= 5.15 && latitude <= 5.50 && longitude >= -4.25 && longitude <= -3.85) {
+    const defaultAbidjan = DELIVERY_ZONES.find((z) => z.id === 'cocody') || DELIVERY_ZONES[0];
+    return { zone: defaultAbidjan, addressDetails: detailFallback || 'Abidjan' };
+  }
+
+  // 3. Hors d'Abidjan (Intérieur du pays)
+  const interiorZone = DELIVERY_ZONES.find((z) => z.isInterior);
+  if (interiorZone) {
+    return { zone: interiorZone, addressDetails: detailFallback || "Intérieur du pays" };
+  }
+
+  return null;
+}
+
 /**
- * Reverse geocoding via OpenStreetMap Nominatim
+ * Reverse geocoding via Native Geocoder + OpenStreetMap Nominatim fallback
  */
 export async function detectZoneFromCoordinates(
   latitude: number,
   longitude: number
 ): Promise<{ zone: DeliveryZone; addressDetails: string } | null> {
+  // 1. Try native Android/iOS reverse geocoder first (fast & reliable without rate limits)
+  try {
+    const nativePlaces = await Location.reverseGeocodeAsync({ latitude, longitude });
+    if (nativePlaces && nativePlaces.length > 0) {
+      const p = nativePlaces[0];
+      const text = [p.district, p.subregion, p.city, p.street, p.name, p.region]
+        .filter(Boolean)
+        .join(' ');
+      const detail = p.district || p.street || p.city || p.subregion || '';
+      const matched = matchZoneFromText(text, detail, latitude, longitude);
+      if (matched) return matched;
+    }
+  } catch {
+    // fallback to Nominatim below
+  }
+
+  // 2. Fallback: OpenStreetMap Nominatim with required User-Agent header
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
+    const timeout = setTimeout(() => controller.abort(), 7000);
 
     const res = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=14&addressdetails=1`,
       {
-        headers: { 'Accept-Language': 'fr' },
+        headers: {
+          'Accept-Language': 'fr',
+          'User-Agent': 'OnootBoutiqueMobile/1.3.2 (contact@onootboutique.com)',
+        },
         signal: controller.signal,
       }
     );
     clearTimeout(timeout);
 
-    if (!res.ok) return null;
-    const data = await res.json();
-    const address = data.address || {};
-    const textToMatch = [
-      address.suburb,
-      address.city_district,
-      address.town,
-      address.neighbourhood,
-      address.city,
-      address.county,
-      data.display_name,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase();
-
-    // 1. Chercher dans les communes d'Abidjan & périphérie
-    for (const zone of DELIVERY_ZONES) {
-      if (zone.isInterior) continue;
-      for (const kw of zone.keywords) {
-        if (textToMatch.includes(kw.toLowerCase())) {
-          const detail = address.suburb || address.neighbourhood || address.city_district || zone.commune;
-          return { zone, addressDetails: detail };
-        }
-      }
+    if (res.ok) {
+      const data = await res.json();
+      const address = data.address || {};
+      const textToMatch = [
+        address.suburb,
+        address.city_district,
+        address.town,
+        address.neighbourhood,
+        address.city,
+        address.county,
+        data.display_name,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const detail = address.suburb || address.neighbourhood || address.city_district || address.city || '';
+      const matched = matchZoneFromText(textToMatch, detail, latitude, longitude);
+      if (matched) return matched;
     }
-
-    // 2. Coordonnées dans le périmètre Grand Abidjan (~lat 5.15 - 5.50, lon -4.25 - -3.85)
-    if (latitude >= 5.15 && latitude <= 5.50 && longitude >= -4.25 && longitude <= -3.85) {
-      const defaultAbidjan = DELIVERY_ZONES.find((z) => z.id === 'cocody') || DELIVERY_ZONES[0];
-      return { zone: defaultAbidjan, addressDetails: 'Abidjan' };
-    }
-
-    // 3. Hors d'Abidjan (Intérieur du pays)
-    const interiorZone = DELIVERY_ZONES.find((z) => z.isInterior);
-    if (interiorZone) {
-      const cityName = address.city || address.town || address.village || address.state || "Intérieur du pays";
-      return { zone: interiorZone, addressDetails: cityName };
-    }
-
-    return null;
   } catch (err) {
     console.warn('GPS reverse geocoding error or timeout:', err);
-    return null;
   }
+
+  // 3. Coordinate bounding-box fallback (always succeeds if coordinates were obtained)
+  return matchZoneFromText('', '', latitude, longitude);
 }
 
 /**
  * Géolocalisation via GPS du téléphone (expo-location)
  */
 export async function detectLocationWithGps(): Promise<{ zone: DeliveryZone; addressDetails: string } | null> {
+  const servicesEnabled = await Location.hasServicesEnabledAsync();
+  if (!servicesEnabled) {
+    throw new Error('Veuillez activer le GPS (Localisation) dans les paramètres de votre téléphone.');
+  }
+
   const { status } = await Location.requestForegroundPermissionsAsync();
   if (status !== 'granted') {
     throw new Error('Permission de géolocalisation refusée.');
   }
 
-  const location = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.Balanced,
-  });
+  // Try fast current position with timeout, falling back to last known position on Android indoors
+  let coords: { latitude: number; longitude: number } | null = null;
+  try {
+    const loc = await Promise.race([
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+    ]);
+    if (loc && 'coords' in loc) {
+      coords = loc.coords;
+    }
+  } catch {
+    // fallback below
+  }
 
-  return detectZoneFromCoordinates(location.coords.latitude, location.coords.longitude);
+  if (!coords) {
+    const last = await Location.getLastKnownPositionAsync({});
+    if (last?.coords) {
+      coords = last.coords;
+    }
+  }
+
+  if (!coords) {
+    const lowAcc = await Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Low,
+    });
+    coords = lowAcc.coords;
+  }
+
+  return detectZoneFromCoordinates(coords.latitude, coords.longitude);
 }
 
 /**

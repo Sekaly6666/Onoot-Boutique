@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   View,
@@ -7,13 +7,13 @@ import {
   Image,
   TouchableOpacity,
   TextInput,
-  SafeAreaView,
   Modal,
   Alert,
   ActivityIndicator,
   Platform,
   Linking,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   Trash2,
@@ -56,6 +56,7 @@ const theme = Colors.light;
 
 export default function CartScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { items, totalCount, subtotal, updateQuantity, removeFromCart, clearCart } = useCart();
   const { user } = useAuth();
 
@@ -83,6 +84,18 @@ export default function CartScreen() {
   const [customerPhone, setCustomerPhone] = useState(user?.phone || '');
   const [customerEmail, setCustomerEmail] = useState(user?.email || '');
   const [deliveryAddress, setDeliveryAddress] = useState('');
+
+  // Keep checkout fields synced when user logs in or loads from AsyncStorage
+  useEffect(() => {
+    if (user) {
+      setCustomerName((prev) => prev || user.name || '');
+      setCustomerPhone((prev) => prev || user.phone || '');
+      setCustomerEmail((prev) => prev || user.email || '');
+      if (user.address) {
+        setDeliveryAddress((prev) => prev || user.address || '');
+      }
+    }
+  }, [user]);
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'wave' | 'om' | 'momo'>('cod');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -95,7 +108,7 @@ export default function CartScreen() {
   // 1. STRICT AUTH CHECK: Must be logged in to access cart
   if (!user) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.authRequiredContainer}>
           <OnootLogo size="lg" />
           <View style={styles.lockIconCircle}>
@@ -128,7 +141,7 @@ export default function CartScreen() {
   // 2. EMPTY CART CHECK
   if (items.length === 0) {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.emptyContainer}>
           <View style={styles.emptyIconCircle}>
             <ShoppingCart size={48} color="#E87C2A" strokeWidth={2} />
@@ -319,7 +332,7 @@ export default function CartScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
@@ -616,7 +629,7 @@ export default function CartScreen() {
           onRequestClose={() => setShowZonePicker(false)}
         >
           <View style={styles.modalOverlay}>
-            <View style={styles.zoneModalContent}>
+            <View style={[styles.zoneModalContent, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Communes d'Abidjan & Banlieue</Text>
                 <TouchableOpacity onPress={() => setShowZonePicker(false)}>
@@ -658,7 +671,7 @@ export default function CartScreen() {
           onRequestClose={() => setShowCheckoutModal(false)}
         >
           <View style={styles.modalOverlay}>
-            <View style={styles.checkoutModalContent}>
+            <View style={[styles.checkoutModalContent, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Finaliser ma commande</Text>
                 <TouchableOpacity onPress={() => setShowCheckoutModal(false)}>
@@ -853,7 +866,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'android' ? 30 : 0,
   },
   container: {
     flex: 1,

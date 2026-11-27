@@ -2,12 +2,15 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Home, ShoppingBag, ShoppingCart, Package, User } from 'lucide-react-native';
 import { View, Text, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Colors from '../../constants/Colors';
 import { useCart } from '../../src/contexts/CartContext';
 
 export default function TabLayout() {
   const { totalCount } = useCart();
+  const insets = useSafeAreaInsets();
   const theme = Colors.light;
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'ios' ? 24 : 10);
 
   return (
     <Tabs
@@ -15,12 +18,15 @@ export default function TabLayout() {
         tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: '#94A3B8',
         headerShown: false,
+        lazy: true,
+        freezeOnBlur: true,
+        animation: 'none',
         tabBarStyle: {
           backgroundColor: '#FFFFFF',
           borderTopColor: '#F1F5F9',
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 88 : 64,
-          paddingBottom: Platform.OS === 'ios' ? 28 : 10,
+          height: 58 + bottomInset,
+          paddingBottom: bottomInset,
           paddingTop: 8,
         },
         tabBarLabelStyle: {
@@ -94,12 +100,6 @@ export default function TabLayout() {
           tabBarIcon: ({ color, focused }) => (
             <User size={22} color={color} strokeWidth={focused ? 2.5 : 2} />
           ),
-        }}
-      />
-      <Tabs.Screen
-        name="two"
-        options={{
-          href: null,
         }}
       />
     </Tabs>

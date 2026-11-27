@@ -3,14 +3,22 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { Product, Category, CartResponse, Order, User, PromoVideo } from '../types';
+import { getAuthToken, saveAuthToken, deleteAuthToken } from './secureStorage';
+
+let unauthorizedHandler: (() => void) | null = null;
+export const setOnUnauthorized = (handler: (() => void) | null) => {
+  unauthorizedHandler = handler;
+};
 
 export const CLOUD_API_URL = 'https://onoot-boutique.onrender.com';
 
 // Dynamically determine backend URL:
-// 1. Try to detect host machine IP from Expo Go (e.g. 192.168.1.4)
-// 2. Fallback to local network IP 192.168.1.4:5005
-// 3. Cloud fallback: https://onoot-boutique.onrender.com
+// - In production builds (!__DEV__), always use the cloud backend directly (zero timeout penalty).
+// - In development (__DEV__), detect the host machine IP from Expo Go, falling back to cloud.
 const detectDevApiUrl = (): string => {
+  if (typeof __DEV__ !== 'undefined' && !__DEV__) {
+    return CLOUD_API_URL;
+  }
   try {
     const hostUri = Constants.expoConfig?.hostUri;
     if (hostUri) {
@@ -22,7 +30,7 @@ const detectDevApiUrl = (): string => {
   } catch (e) {
     // ignore
   }
-  return 'http://192.168.1.4:5005';
+  return CLOUD_API_URL;
 };
 
 export const DEFAULT_API_URL = detectDevApiUrl();
@@ -31,8 +39,12 @@ const STORAGE_API_KEY = '@onoot_api_base_url';
 const STORAGE_TOKEN_KEY = '@onoot_auth_token';
 
 let currentBaseUrl = DEFAULT_API_URL;
+let cloudFallbackActive = DEFAULT_API_URL === CLOUD_API_URL;
 
 export const getApiBaseUrl = async (): Promise<string> => {
+  if (cloudFallbackActive) {
+    return CLOUD_API_URL;
+  }
   try {
     const saved = await AsyncStorage.getItem(STORAGE_API_KEY);
     if (saved) {
@@ -48,13 +60,14 @@ export const getApiBaseUrl = async (): Promise<string> => {
 export const setApiBaseUrl = async (url: string): Promise<void> => {
   const trimmed = url.replace(/\/$/, '');
   currentBaseUrl = trimmed;
+  cloudFallbackActive = trimmed === CLOUD_API_URL;
   await AsyncStorage.setItem(STORAGE_API_KEY, trimmed);
 };
 
 // Create Axios Instance with automatic cloud failover
 export const apiClient = axios.create({
   baseURL: currentBaseUrl,
-  timeout: 6000,
+  timeout: currentBaseUrl === CLOUD_API_URL ? 15000 : 4500,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -63,25 +76,34 @@ export const apiClient = axios.create({
 // Update baseURL on each request if changed
 apiClient.interceptors.request.use(async (config) => {
   const baseUrl = await getApiBaseUrl();
-  if (!config.baseURL) {
+  if (!(config as any)._retryWithCloud) {
     config.baseURL = baseUrl;
+    config.timeout = baseUrl === CLOUD_API_URL ? 15000 : 4500;
   }
 
-  const token = await AsyncStorage.getItem(STORAGE_TOKEN_KEY);
-  if (token) {
+  const token = await getAuthToken();
+  if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
-// Auto-failover to cloud backend if local dev machine is unreachable
+// Auto-failover to cloud backend if local dev machine is unreachable + auto-logout on 401
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+    if (error.response?.status === 401 && originalRequest?.headers?.Authorization) {
+      await deleteAuthToken();
+      if (unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      return Promise.reject(error);
+    }
     if (
       originalRequest &&
       !originalRequest._retryWithCloud &&
+      originalRequest.baseURL !== CLOUD_API_URL &&
       (error.code === 'ECONNABORTED' ||
         error.message?.includes('Network Error') ||
         error.message?.includes('timeout') ||
@@ -89,6 +111,10 @@ apiClient.interceptors.response.use(
     ) {
       originalRequest._retryWithCloud = true;
       originalRequest.baseURL = CLOUD_API_URL;
+      originalRequest.timeout = 15000;
+      // Persist cloud URL in memory so getImageUrl() and subsequent requests load immediately
+      currentBaseUrl = CLOUD_API_URL;
+      cloudFallbackActive = true;
       return apiClient(originalRequest);
     }
     return Promise.reject(error);
@@ -99,7 +125,7 @@ apiClient.interceptors.response.use(
 export const getImageUrl = (path?: string | null): string => {
   if (!path) return 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500&q=80';
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  const base = currentBaseUrl || DEFAULT_API_URL;
+  const base = cloudFallbackActive ? CLOUD_API_URL : currentBaseUrl || CLOUD_API_URL;
   return `${base}${path.startsWith('/') ? '' : '/'}${path}`;
 };
 
@@ -428,6 +454,10 @@ export const api = {
   async getUserOrders(param?: string | { userId?: string; email?: string; phone?: string | null }): Promise<Order[]> {
     try {
       const params = typeof param === 'string' ? { userId: param } : param;
+      // Strict privacy guard: never fetch orders when user is logged out (no identifiers)
+      if (!params || (!params.userId && !params.email && !params.phone)) {
+        return [];
+      }
       const res = await apiClient.get('/api/orders', { params });
       if (Array.isArray(res.data)) return res.data;
       if (res.data?.orders && Array.isArray(res.data.orders)) return res.data.orders;
@@ -435,6 +465,15 @@ export const api = {
       // ignore
     }
     return [];
+  },
+
+  async deleteOrder(orderId: string): Promise<boolean> {
+    try {
+      await apiClient.delete(`/api/orders/${orderId}`);
+      return true;
+    } catch (err) {
+      return false;
+    }
   },
 
   async getOrder(orderId: string): Promise<Order | null> {
@@ -451,7 +490,7 @@ export const api = {
   async login(email: string, password: string): Promise<{ user: User; token: string }> {
     const res = await apiClient.post('/api/auth/login', { email, password });
     if (res.data?.token) {
-      await AsyncStorage.setItem(STORAGE_TOKEN_KEY, res.data.token);
+      await saveAuthToken(res.data.token);
     }
     return res.data;
   },
@@ -459,7 +498,7 @@ export const api = {
   async register(data: { email: string; password: string; name: string; phone?: string }): Promise<{ user: User; token: string }> {
     const res = await apiClient.post('/api/auth/register', data);
     if (res.data?.token) {
-      await AsyncStorage.setItem(STORAGE_TOKEN_KEY, res.data.token);
+      await saveAuthToken(res.data.token);
     }
     return res.data;
   },

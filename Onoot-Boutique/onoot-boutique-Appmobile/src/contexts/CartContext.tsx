@@ -13,8 +13,8 @@ interface CartContextType {
   sessionId: string;
   isLoading: boolean;
   addToCart: (product: Product, quantity?: number, color?: string) => Promise<boolean>;
-  updateQuantity: (productId: string, quantity: number) => Promise<void>;
-  removeFromCart: (productId: string) => Promise<void>;
+  updateQuantity: (productId: string, quantity: number, color?: string | null) => Promise<void>;
+  removeFromCart: (productId: string, color?: string | null) => Promise<void>;
   clearCart: () => Promise<void>;
 }
 
@@ -130,15 +130,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return true;
   };
 
-  const updateQuantity = async (productId: string, quantity: number) => {
+  const updateQuantity = async (productId: string, quantity: number, color?: string | null) => {
     if (quantity <= 0) {
-      await removeFromCart(productId);
+      await removeFromCart(productId, color);
       return;
     }
 
-    const updated = items.map((item) =>
-      item.productId === productId ? { ...item, quantity } : item
-    );
+    const updated = items.map((item) => {
+      const sameProduct = item.productId === productId;
+      const sameColor = color === undefined || (item.color ?? null) === (color ?? null);
+      return sameProduct && sameColor ? { ...item, quantity } : item;
+    });
 
     await saveItems(updated);
 
@@ -147,8 +149,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const removeFromCart = async (productId: string) => {
-    const updated = items.filter((item) => item.productId !== productId);
+  const removeFromCart = async (productId: string, color?: string | null) => {
+    const updated = items.filter((item) => {
+      if (item.productId !== productId) return true;
+      if (color === undefined) return false;
+      return (item.color ?? null) !== (color ?? null);
+    });
     await saveItems(updated);
 
     if (sessionId) {
@@ -157,9 +163,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const clearCart = async () => {
+    const previousItems = [...items];
     await saveItems([]);
     if (sessionId) {
       await AsyncStorage.removeItem(`${CART_ITEMS_KEY}_${sessionId}`);
+      // Also clear items on the backend so they don't reappear on next app restart
+      Promise.all(
+        previousItems.map((it) => api.removeCartItem(sessionId, it.productId).catch(() => {}))
+      ).catch(() => {});
     }
   };
 

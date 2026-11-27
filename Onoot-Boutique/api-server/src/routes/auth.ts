@@ -84,24 +84,45 @@ function formatUser(user: any, orderCount = 0) {
   };
 }
 
+const TOKEN_SECRET = process.env.JWT_SECRET || "onoot_jwt_secret";
+
+function signPayload(payload: string): string {
+  return crypto
+    .createHmac("sha256", TOKEN_SECRET)
+    .update(payload)
+    .digest("hex");
+}
+
 function generateToken(userId: string): string {
   const payload = JSON.stringify({
     userId,
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
   });
-  const sig = crypto
-    .createHash("sha256")
-    .update(payload + "onoot_jwt_secret")
-    .digest("hex");
+  const sig = signPayload(payload);
   return Buffer.from(payload).toString("base64") + "." + sig;
 }
 
 export function verifyToken(token: string): string | null {
   try {
-    const [payloadB64] = token.split(".");
-    const payload = JSON.parse(Buffer.from(payloadB64, "base64").toString());
-    if (payload.exp < Date.now()) return null;
-    return payload.userId;
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [payloadB64, providedSig] = parts;
+    if (!payloadB64 || !providedSig) return null;
+
+    const payloadStr = Buffer.from(payloadB64, "base64").toString("utf8");
+    const expectedSig = signPayload(payloadStr);
+
+    const a = Buffer.from(providedSig, "utf8");
+    const b = Buffer.from(expectedSig, "utf8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+
+    const payload = JSON.parse(payloadStr);
+    if (!payload?.userId || typeof payload.exp !== "number" || payload.exp < Date.now()) {
+      return null;
+    }
+    return String(payload.userId);
   } catch {
     return null;
   }
@@ -153,10 +174,8 @@ function httpsPost(url: string, body: string, headers: Record<string, string>): 
 
 // ─── Local Auth ───────────────────────────────────────────────────────────────
 router.post("/auth/register", async (req, res): Promise<void> => {
-  console.log("[REGISTER] body reçu:", JSON.stringify(req.body));
   const parsed = RegisterUserBody.safeParse(req.body);
   if (!parsed.success) {
-    console.log("[REGISTER] validation échouée:", parsed.error.message);
     res.status(400).json({ error: parsed.error.message });
     return;
   }

@@ -5,12 +5,12 @@ import {
   Text,
   ScrollView,
   TouchableOpacity,
-  SafeAreaView,
   Linking,
   ActivityIndicator,
   Share,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   CheckCircle2,
   Share2,
@@ -33,6 +33,7 @@ import { OnootLogo } from '../../components/OnootLogo';
 
 export default function OrderTicketScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id, orderData } = useLocalSearchParams();
 
   const [order, setOrder] = useState<Order | null>(null);
@@ -93,7 +94,7 @@ export default function OrderTicketScreen() {
       <View style={styles.centerContainer}>
         <AlertCircle size={48} color="#94A3B8" />
         <Text style={styles.notFoundTitle}>Reçu introuvable</Text>
-        <TouchableOpacity style={styles.homeBtn} onPress={() => router.replace('/(tabs)/' as any)}>
+        <TouchableOpacity style={styles.homeBtn} onPress={() => router.replace('/(tabs)' as any)}>
           <Text style={styles.homeBtnText}>Retour à l'accueil</Text>
         </TouchableOpacity>
       </View>
@@ -123,14 +124,26 @@ export default function OrderTicketScreen() {
     (order.city || '').toLowerCase().includes('interieur') ||
     (order.deliveryAddress || '').toLowerCase().includes('gare');
 
+  const goToTracking = () => {
+    const targetId = String(order.id || order.orderNumber || id || '');
+    router.replace({
+      pathname: '/order/[id]' as any,
+      params: { id: targetId, orderData: JSON.stringify(order) },
+    });
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) + 36 }}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Navigation back bar */}
         <View style={styles.topBar}>
           <TouchableOpacity
             style={styles.backBtn}
-            onPress={() => router.push(`/order/${order.id || order.orderNumber}` as any)}
+            onPress={goToTracking}
           >
             <ArrowLeft size={18} color="#94A3B8" />
             <Text style={styles.backBtnText}>Suivi de commande</Text>
@@ -296,7 +309,7 @@ export default function OrderTicketScreen() {
         <View style={styles.actionsContainer}>
           <TouchableOpacity
             style={styles.trackingBtn}
-            onPress={() => router.push(`/order/${order.id || order.orderNumber}` as any)}
+            onPress={goToTracking}
           >
             <Truck size={18} color="#FFFFFF" strokeWidth={2.2} />
             <Text style={styles.trackingBtnText}>Suivre l'acheminement en direct</Text>
@@ -314,13 +327,11 @@ export default function OrderTicketScreen() {
 
           <TouchableOpacity
             style={styles.doneBtn}
-            onPress={() => router.replace('/(tabs)/' as any)}
+            onPress={() => router.replace('/(tabs)' as any)}
           >
             <Text style={styles.doneBtnText}>← Retour à l'accueil</Text>
           </TouchableOpacity>
         </View>
-
-        <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -581,6 +592,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#1E293B',
+    flexShrink: 1,
+    textAlign: 'right',
+    marginLeft: 10,
   },
   darkTotalBox: {
     backgroundColor: '#0F172A',

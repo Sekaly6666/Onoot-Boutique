@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -6,12 +6,13 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  SafeAreaView,
   ActivityIndicator,
   Alert,
   Modal,
   Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
 import {
@@ -79,6 +80,19 @@ export default function LoginScreen() {
   const [forgotSuccess, setForgotSuccess] = useState(false);
   const [forgotError, setForgotError] = useState('');
 
+  // Refs pour auto-scroll au champ actif au-dessus du clavier
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const cardYRef = useRef(0);
+  const fieldYRef = useRef<Record<string, number>>({});
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  const scrollToField = (key: string) => {
+    const y = Math.max(0, cardYRef.current + (fieldYRef.current[key] ?? 0) - 90);
+    setTimeout(() => {
+      scrollViewRef.current?.scrollTo({ y, animated: true });
+    }, 120);
+  };
+
   const handleSubmit = async () => {
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !password.trim()) {
@@ -93,7 +107,7 @@ export default function LoginScreen() {
 
       if (res.success) {
         Alert.alert('Connexion réussie', 'Bienvenue sur Onoot Boutique !', [
-          { text: 'Continuer', onPress: () => router.replace('/(tabs)/' as any) },
+          { text: 'Continuer', onPress: () => router.replace('/(tabs)' as any) },
         ]);
       } else {
         Alert.alert('Erreur', res.error || 'Email ou mot de passe incorrect.');
@@ -143,7 +157,7 @@ export default function LoginScreen() {
           const res = await loginWithToken(token);
           if (res.success) {
             Alert.alert('Connexion réussie', 'Bienvenue sur Onoot Boutique !', [
-              { text: 'Continuer', onPress: () => router.replace('/(tabs)/' as any) },
+              { text: 'Continuer', onPress: () => router.replace('/(tabs)' as any) },
             ]);
             return;
           } else {
@@ -163,148 +177,194 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Top bar back button */}
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <ArrowLeft size={20} color="#64748B" />
-          <Text style={styles.backButtonText}>Boutique</Text>
-        </TouchableOpacity>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 10 : 0}
+      >
+        <ScrollView
+          ref={scrollViewRef}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 300 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={true}
+        >
+          {/* Ambient background blur elements (non-interactive so they never block taps) */}
+          <View style={styles.ambientOrange} pointerEvents="none" />
+          <View style={styles.ambientBlue} pointerEvents="none" />
 
-        {/* Ambient background blur elements */}
-        <View style={styles.ambientOrange} />
-        <View style={styles.ambientBlue} />
-
-        {/* Official Brand Logo & Header */}
-        <View style={styles.header}>
-          <View style={styles.logoWrap}>
-            <OnootLogo size="lg" />
-          </View>
-          <Text style={styles.title}>Connexion</Text>
-          <Text style={styles.subtitle}>Accédez à votre compte client</Text>
-        </View>
-
-        {/* Card matching website */}
-        <View style={styles.card}>
-          {/* Google Button */}
+          {/* Top bar back button */}
           <TouchableOpacity
-            style={[styles.googleButton, isGoogleLoading && { opacity: 0.7 }]}
-            onPress={handleGoogleLogin}
-            disabled={isGoogleLoading}
-            activeOpacity={0.8}
+            style={[styles.backButton, { zIndex: 20 }]}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
           >
-            {isGoogleLoading ? (
-              <ActivityIndicator size="small" color="#1E293B" />
-            ) : (
-              <>
-                <GoogleIcon size={18} />
-                <Text style={styles.googleButtonText}>Continuer avec Google</Text>
-              </>
-            )}
+            <ArrowLeft size={20} color="#64748B" />
+            <Text style={styles.backButtonText}>Boutique</Text>
           </TouchableOpacity>
 
-          {/* Divider */}
-          <View style={styles.dividerRow}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>ou avec email</Text>
-            <View style={styles.dividerLine} />
+          {/* Official Brand Logo & Header */}
+          <View style={styles.header}>
+            <View style={styles.logoWrap}>
+              <OnootLogo size="lg" />
+            </View>
+            <Text style={styles.title}>Connexion</Text>
+            <Text style={styles.subtitle}>Accédez à votre compte client</Text>
           </View>
 
-          {/* Email input */}
-          <Text style={styles.label}>Adresse Email</Text>
-          <View style={styles.inputWrapper}>
-            <Mail size={18} color="#94A3B8" style={styles.inputIcon} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="votre@email.com"
-              placeholderTextColor="#94A3B8"
-              autoCapitalize="none"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-            />
-          </View>
-
-          {/* Password input */}
-          <Text style={styles.label}>Mot de passe</Text>
-          <View style={styles.inputWrapper}>
-            <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
-            <TextInput
-              style={styles.textInput}
-              placeholder="••••••••"
-              placeholderTextColor="#94A3B8"
-              secureTextEntry={!showPassword}
-              value={password}
-              onChangeText={setPassword}
-            />
+          {/* Card matching website */}
+          <View
+            style={styles.card}
+            onLayout={(e) => {
+              cardYRef.current = e.nativeEvent.layout.y;
+            }}
+          >
+            {/* Google Button */}
             <TouchableOpacity
-              onPress={() => setShowPassword(!showPassword)}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={[styles.googleButton, isGoogleLoading && { opacity: 0.7 }]}
+              onPress={handleGoogleLogin}
+              disabled={isGoogleLoading}
+              activeOpacity={0.8}
             >
-              {showPassword ? (
-                <EyeOff size={18} color="#94A3B8" />
+              {isGoogleLoading ? (
+                <ActivityIndicator size="small" color="#1E293B" />
               ) : (
-                <Eye size={18} color="#94A3B8" />
+                <>
+                  <GoogleIcon size={18} />
+                  <Text style={styles.googleButtonText}>Continuer avec Google</Text>
+                </>
               )}
             </TouchableOpacity>
-          </View>
 
-          {/* Remember me & Forgot Password */}
-          <View style={styles.rowBetween}>
-            <TouchableOpacity
-              style={styles.rememberRow}
-              onPress={() => setRememberMe(!rememberMe)}
-            >
-              <View style={[styles.checkbox, rememberMe && styles.checkboxActive]}>
-                {rememberMe && <CheckCircle2 size={12} color="#FFFFFF" strokeWidth={3} />}
-              </View>
-              <Text style={styles.rememberText}>Se souvenir de moi</Text>
-            </TouchableOpacity>
+            {/* Divider */}
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>ou avec email</Text>
+              <View style={styles.dividerLine} />
+            </View>
 
-            <TouchableOpacity
-              onPress={() => {
-                setForgotEmail(email);
-                setForgotSuccess(false);
-                setForgotError('');
-                setIsForgotModalOpen(true);
+            {/* Email input */}
+            <View
+              onLayout={(e) => {
+                fieldYRef.current.email = e.nativeEvent.layout.y;
               }}
             >
-              <Text style={styles.forgotLink}>Mot de passe oublié ?</Text>
+              <Text style={styles.label}>Adresse Email</Text>
+              <View style={styles.inputWrapper}>
+                <Mail size={18} color="#94A3B8" style={styles.inputIcon} />
+                <TextInput
+                  style={styles.textInput}
+                  placeholder="votre@email.com"
+                  placeholderTextColor="#94A3B8"
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  value={email}
+                  onChangeText={setEmail}
+                  onFocus={() => scrollToField('email')}
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onSubmitEditing={() => passwordInputRef.current?.focus()}
+                />
+              </View>
+            </View>
+
+            {/* Password input */}
+            <View
+              onLayout={(e) => {
+                fieldYRef.current.password = e.nativeEvent.layout.y;
+              }}
+            >
+              <Text style={styles.label}>Mot de passe</Text>
+              <View style={styles.inputWrapper}>
+                <Lock size={18} color="#94A3B8" style={styles.inputIcon} />
+                <TextInput
+                  ref={passwordInputRef}
+                  style={styles.textInput}
+                  placeholder="••••••••"
+                  placeholderTextColor="#94A3B8"
+                  secureTextEntry={!showPassword}
+                  value={password}
+                  onChangeText={setPassword}
+                  onFocus={() => scrollToField('password')}
+                  returnKeyType="done"
+                  onSubmitEditing={handleSubmit}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  {showPassword ? (
+                    <EyeOff size={18} color="#94A3B8" />
+                  ) : (
+                    <Eye size={18} color="#94A3B8" />
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Remember me & Forgot Password */}
+            <View style={[styles.rowBetween, { gap: 10, flexWrap: 'wrap' }]}>
+              <TouchableOpacity
+                style={[styles.rememberRow, { flexShrink: 1 }]}
+                onPress={() => setRememberMe(!rememberMe)}
+              >
+                <View style={[styles.checkbox, rememberMe && styles.checkboxActive]}>
+                  {rememberMe && <CheckCircle2 size={12} color="#FFFFFF" strokeWidth={3} />}
+                </View>
+                <Text style={[styles.rememberText, { fontSize: 12.5 }]} numberOfLines={1}>
+                  Se souvenir de moi
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={{ flexShrink: 0 }}
+                onPress={() => {
+                  setForgotEmail(email);
+                  setForgotSuccess(false);
+                  setForgotError('');
+                  setIsForgotModalOpen(true);
+                }}
+              >
+                <Text style={[styles.forgotLink, { fontSize: 12.5 }]} numberOfLines={1}>
+                  Mot de passe oublié ?
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Submit button with orange brand gradient tone */}
+            <TouchableOpacity
+              style={[styles.submitButton, isLoading && { opacity: 0.7 }]}
+              disabled={isLoading}
+              onPress={handleSubmit}
+              activeOpacity={0.85}
+            >
+              {isLoading ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <Text style={styles.submitButtonText}>Connexion</Text>
+                  <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
+                </>
+              )}
+            </TouchableOpacity>
+
+            {/* Security badge */}
+            <View style={styles.securityRow}>
+              <ShieldCheck size={14} color="#10B981" />
+              <Text style={styles.securityText}>Connexion sécurisée</Text>
+            </View>
+          </View>
+
+          {/* Footer Link to Register */}
+          <View style={styles.footerRow}>
+            <Text style={styles.footerText}>Pas encore de compte ? </Text>
+            <TouchableOpacity onPress={() => router.push('/register')}>
+              <Text style={styles.registerLink}>Créer un compte</Text>
             </TouchableOpacity>
           </View>
-
-          {/* Submit button with orange brand gradient tone */}
-          <TouchableOpacity
-            style={[styles.submitButton, isLoading && { opacity: 0.7 }]}
-            disabled={isLoading}
-            onPress={handleSubmit}
-            activeOpacity={0.85}
-          >
-            {isLoading ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <>
-                <Text style={styles.submitButtonText}>Connexion</Text>
-                <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.5} />
-              </>
-            )}
-          </TouchableOpacity>
-
-          {/* Security badge */}
-          <View style={styles.securityRow}>
-            <ShieldCheck size={14} color="#10B981" />
-            <Text style={styles.securityText}>Connexion sécurisée SSL 256 bits</Text>
-          </View>
-        </View>
-
-        {/* Footer Link to Register */}
-        <View style={styles.footerRow}>
-          <Text style={styles.footerText}>Pas encore de compte ? </Text>
-          <TouchableOpacity onPress={() => router.push('/register')}>
-            <Text style={styles.registerLink}>Créer un compte</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Modal Mot de passe oublié */}
       <Modal
@@ -400,12 +460,10 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC',
-    paddingTop: Platform.OS === 'android' ? 24 : 0,
   },
   scrollContent: {
     padding: 20,
-    justifyContent: 'center',
-    minHeight: '100%',
+    flexGrow: 1,
   },
   backButton: {
     flexDirection: 'row',

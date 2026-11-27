@@ -9,10 +9,10 @@ import {
   TextInput,
   Dimensions,
   RefreshControl,
-  SafeAreaView,
   Platform,
   ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { ShoppingCart, Search, X, Check, Filter } from 'lucide-react-native';
 import Colors from '../../constants/Colors';
@@ -122,7 +122,7 @@ export default function CatalogScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
@@ -205,16 +205,16 @@ export default function CatalogScreen() {
               style={[styles.sortButton, sortBy === 'priceAsc' && styles.activeSortButton]}
               onPress={() => setSortBy(sortBy === 'priceAsc' ? 'default' : 'priceAsc')}
             >
-              <Text style={[styles.sortText, sortBy === 'priceAsc' && styles.activeSortText]}>
-                Prix ↑
+              <Text style={[styles.sortText, sortBy === 'priceAsc' && styles.activeSortText]} numberOfLines={1}>
+                Prix + bas
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.sortButton, sortBy === 'priceDesc' && styles.activeSortButton]}
               onPress={() => setSortBy(sortBy === 'priceDesc' ? 'default' : 'priceDesc')}
             >
-              <Text style={[styles.sortText, sortBy === 'priceDesc' && styles.activeSortText]}>
-                Prix ↓
+              <Text style={[styles.sortText, sortBy === 'priceDesc' && styles.activeSortText]} numberOfLines={1}>
+                Prix + haut
               </Text>
             </TouchableOpacity>
           </View>
@@ -316,7 +316,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'android' ? 30 : 0,
   },
   container: {
     flex: 1,

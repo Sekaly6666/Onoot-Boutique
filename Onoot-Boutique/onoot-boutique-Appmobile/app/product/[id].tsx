@@ -7,11 +7,11 @@ import {
   Image,
   TouchableOpacity,
   Dimensions,
-  SafeAreaView,
   ActivityIndicator,
   Alert,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Star,
   Minus,
@@ -34,6 +34,7 @@ const theme = Colors.light;
 
 export default function ProductDetailScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams();
   const { addToCart } = useCart();
   const { user } = useAuth();
@@ -138,7 +139,7 @@ export default function ProductDetailScreen() {
     : 0;
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
         <ScrollView showsVerticalScrollIndicator={false}>
           {/* Main Image Slider */}
@@ -290,12 +291,12 @@ export default function ProductDetailScreen() {
               </View>
             </View>
 
-            <View style={{ height: 100 }} />
+            <View style={{ height: 110 + insets.bottom }} />
           </View>
         </ScrollView>
 
-        {/* Floating Bottom Action Bar */}
-        <View style={styles.bottomBar}>
+        {/* Floating Bottom Action Bar (SafeArea-aware so Android nav bar never overlaps buttons) */}
+        <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
           <TouchableOpacity
             style={styles.addToCartBtn}
             disabled={isAdding}
