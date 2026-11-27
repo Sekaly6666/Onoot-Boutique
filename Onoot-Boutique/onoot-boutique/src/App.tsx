@@ -105,6 +105,26 @@ function ScrollToTop() {
   return null;
 }
 
+function MobileKeyboardAutoScroll() {
+  useEffect(() => {
+    const handleFocusIn = (e: FocusEvent) => {
+      if (window.innerWidth > 1024) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const tag = target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+        setTimeout(() => {
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 280);
+      }
+    };
+    document.addEventListener("focusin", handleFocusIn, true);
+    return () => document.removeEventListener("focusin", handleFocusIn, true);
+  }, []);
+
+  return null;
+}
+
 function App() {
   return (
     <ErrorBoundary>
@@ -114,6 +134,7 @@ function App() {
             <TooltipProvider>
               <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
                 <ScrollToTop />
+                <MobileKeyboardAutoScroll />
                 <CartProvider>
                   <Router />
                 </CartProvider>

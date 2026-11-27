@@ -373,7 +373,10 @@ export default function LoginScreen() {
         animationType="fade"
         onRequestClose={() => setIsForgotModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.modalCard}>
             <TouchableOpacity
               style={styles.modalCloseBtn}
@@ -450,7 +453,7 @@ export default function LoginScreen() {
               </View>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

@@ -22,6 +22,25 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 
 const CART_ITEMS_KEY = '@onoot_cart_items';
 
+function dedupeCartItems(rawItems: CartItem[]): CartItem[] {
+  const map = new Map<string, CartItem>();
+  for (const raw of rawItems || []) {
+    if (!raw?.productId) continue;
+    const normColor = raw.color || null;
+    const key = `${raw.productId}__${normColor ?? 'def'}`;
+    const existing = map.get(key);
+    if (existing) {
+      map.set(key, {
+        ...existing,
+        quantity: (existing.quantity || 1) + (raw.quantity || 1),
+      });
+    } else {
+      map.set(key, { ...raw, color: normColor, quantity: Math.max(1, raw.quantity || 1) });
+    }
+  }
+  return Array.from(map.values());
+}
+
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const router = useRouter();
   const { user } = useAuth();
@@ -50,15 +69,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Load local cache
       const storedItems = await AsyncStorage.getItem(`${CART_ITEMS_KEY}_${sid}`);
       if (storedItems) {
-        setItems(JSON.parse(storedItems));
+        setItems(dedupeCartItems(JSON.parse(storedItems)));
       }
 
       // Sync with backend API
       try {
         const apiCart = await api.getCart(sid);
         if (apiCart?.items && apiCart.items.length > 0) {
-          setItems(apiCart.items);
-          await AsyncStorage.setItem(`${CART_ITEMS_KEY}_${sid}`, JSON.stringify(apiCart.items));
+          const cleanItems = dedupeCartItems(apiCart.items);
+          setItems(cleanItems);
+          await AsyncStorage.setItem(`${CART_ITEMS_KEY}_${sid}`, JSON.stringify(cleanItems));
         }
       } catch (err) {
         // Backend offline, fallback to local storage
@@ -94,19 +114,23 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return false;
     }
 
-    const existingIndex = items.findIndex((i) => i.productId === product.id && i.color === color);
+    const normalizedColor = color || null;
+    const existingIndex = items.findIndex(
+      (i) => i.productId === product.id && (i.color ?? null) === normalizedColor
+    );
     let updated: CartItem[];
     const unitPrice = product.discountPrice ?? product.price;
 
     if (existingIndex > -1) {
-      updated = [...items];
-      updated[existingIndex].quantity += quantity;
+      updated = items.map((item, idx) =>
+        idx === existingIndex ? { ...item, quantity: item.quantity + quantity } : item
+      );
     } else {
       const newItem: CartItem = {
         productId: product.id,
         quantity,
         price: unitPrice,
-        color: color || null,
+        color: normalizedColor,
         product: {
           id: product.id,
           name: product.name,

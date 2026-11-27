@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Platform,
   Linking,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -99,6 +100,19 @@ export default function CartScreen() {
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'wave' | 'om' | 'momo'>('cod');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Refs pour auto-scroll au champ actif au-dessus du clavier (Panier + Modal Finaliser)
+  const cartScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const checkoutScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const checkoutFieldY = useRef<Record<string, number>>({});
+
+  const scrollCheckoutTo = (key: string) => {
+    const fieldY = checkoutFieldY.current[key] ?? 0;
+    const y = Math.max(0, fieldY - 140);
+    setTimeout(() => {
+      checkoutScrollRef.current?.scrollTo({ y, animated: true });
+    }, 150);
+  };
 
   // Calculated fees
   const isInterior = deliveryMode === 'interior';
@@ -342,15 +356,26 @@ export default function CartScreen() {
           </TouchableOpacity>
         </View>
 
-        <ScrollView style={styles.cartList} showsVerticalScrollIndicator={false}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 20 : 0}
+        >
+        <ScrollView
+          ref={cartScrollRef}
+          style={styles.cartList}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={true}
+        >
           {/* Cart Items */}
-          {items.map((item) => {
+          {items.map((item, idx) => {
             const product = item.product;
             const unitPrice = product?.discountPrice ?? product?.price ?? item.price;
             const lineTotal = unitPrice * item.quantity;
 
             return (
-              <View key={`${item.productId}_${item.color || 'def'}`} style={styles.cartCard}>
+              <View key={`${item.productId}_${item.color || 'def'}_${idx}`} style={styles.cartCard}>
                 <Image
                   source={{ uri: getImageUrl(product?.images?.[0]) }}
                   style={styles.cartItemImage}
@@ -361,7 +386,7 @@ export default function CartScreen() {
                       {product?.name || 'Produit Onoot'}
                     </Text>
                     <TouchableOpacity
-                      onPress={() => removeFromCart(item.productId)}
+                      onPress={() => removeFromCart(item.productId, item.color)}
                       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     >
                       <Trash2 size={16} color="#EF4444" />
@@ -381,14 +406,14 @@ export default function CartScreen() {
                     <View style={styles.stepper}>
                       <TouchableOpacity
                         style={styles.stepBtn}
-                        onPress={() => updateQuantity(item.productId, item.quantity - 1)}
+                        onPress={() => updateQuantity(item.productId, item.quantity - 1, item.color)}
                       >
                         <Minus size={14} color="#1E293B" />
                       </TouchableOpacity>
                       <Text style={styles.stepQty}>{item.quantity}</Text>
                       <TouchableOpacity
                         style={styles.stepBtn}
-                        onPress={() => updateQuantity(item.productId, item.quantity + 1)}
+                        onPress={() => updateQuantity(item.productId, item.quantity + 1, item.color)}
                       >
                         <Plus size={14} color="#1E293B" />
                       </TouchableOpacity>
@@ -549,6 +574,7 @@ export default function CartScreen() {
                   onChangeText={setInteriorCity}
                   placeholder="Ex: Bouaké, Yamoussoukro, San-Pédro..."
                   placeholderTextColor="#94A3B8"
+                  onFocus={() => setTimeout(() => cartScrollRef.current?.scrollToEnd({ animated: true }), 150)}
                 />
 
                 {/* Gare input */}
@@ -559,6 +585,7 @@ export default function CartScreen() {
                   onChangeText={setInteriorStation}
                   placeholder="Ex: Gare UTB, CTE, STIF, ou à convenir"
                   placeholderTextColor="#94A3B8"
+                  onFocus={() => setTimeout(() => cartScrollRef.current?.scrollToEnd({ animated: true }), 150)}
                 />
 
                 {/* WhatsApp button */}
@@ -603,8 +630,9 @@ export default function CartScreen() {
             </View>
           </View>
 
-          <View style={{ height: 110 }} />
+          <View style={{ height: 140 }} />
         </ScrollView>
+        </KeyboardAvoidingView>
 
         {/* Bottom Checkout Bar */}
         <View style={styles.bottomBar}>
@@ -670,7 +698,10 @@ export default function CartScreen() {
           animationType="slide"
           onRequestClose={() => setShowCheckoutModal(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardAvoidingView
+            style={styles.modalOverlay}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
             <View style={[styles.checkoutModalContent, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Finaliser ma commande</Text>
@@ -679,27 +710,39 @@ export default function CartScreen() {
                 </TouchableOpacity>
               </View>
 
-              <ScrollView style={{ maxHeight: 520 }} showsVerticalScrollIndicator={false}>
+              <ScrollView
+                ref={checkoutScrollRef}
+                style={{ maxHeight: 500 }}
+                contentContainerStyle={{ paddingBottom: 80 }}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
                 <Text style={styles.formSectionTitle}>1. Coordonnées de contact</Text>
 
-                <Text style={styles.inputLabel}>Nom & Prénom *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={customerName}
-                  onChangeText={setCustomerName}
-                  placeholder="Kouamé Jean"
-                  placeholderTextColor="#94A3B8"
-                />
+                <View onLayout={(e) => { checkoutFieldY.current.name = e.nativeEvent.layout.y; }}>
+                  <Text style={styles.inputLabel}>Nom & Prénom *</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    value={customerName}
+                    onChangeText={setCustomerName}
+                    placeholder="Kouamé Jean"
+                    placeholderTextColor="#94A3B8"
+                    onFocus={() => scrollCheckoutTo('name')}
+                  />
+                </View>
 
-                <Text style={styles.inputLabel}>Numéro de Téléphone *</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={customerPhone}
-                  onChangeText={setCustomerPhone}
-                  placeholder="0700000000"
-                  keyboardType="phone-pad"
-                  placeholderTextColor="#94A3B8"
-                />
+                <View onLayout={(e) => { checkoutFieldY.current.phone = e.nativeEvent.layout.y; }}>
+                  <Text style={styles.inputLabel}>Numéro de Téléphone *</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    value={customerPhone}
+                    onChangeText={setCustomerPhone}
+                    placeholder="0700000000"
+                    keyboardType="phone-pad"
+                    placeholderTextColor="#94A3B8"
+                    onFocus={() => scrollCheckoutTo('phone')}
+                  />
+                </View>
 
                 <Text style={styles.formSectionTitle}>
                   {isInterior ? "2. Destination & Gare Hors d'Abidjan" : "2. Adresse de livraison à Abidjan"}
@@ -707,23 +750,29 @@ export default function CartScreen() {
 
                 {isInterior ? (
                   <>
-                    <Text style={styles.inputLabel}>Ville de destination *</Text>
-                    <TextInput
-                      style={styles.textInput}
-                      value={interiorCity}
-                      onChangeText={setInteriorCity}
-                      placeholder="Ex: Bouaké, Yamoussoukro, Korhogo..."
-                      placeholderTextColor="#94A3B8"
-                    />
+                    <View onLayout={(e) => { checkoutFieldY.current.interiorCity = e.nativeEvent.layout.y; }}>
+                      <Text style={styles.inputLabel}>Ville de destination *</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={interiorCity}
+                        onChangeText={setInteriorCity}
+                        placeholder="Ex: Bouaké, Yamoussoukro, Korhogo..."
+                        placeholderTextColor="#94A3B8"
+                        onFocus={() => scrollCheckoutTo('interiorCity')}
+                      />
+                    </View>
 
-                    <Text style={styles.inputLabel}>Compagnie de car / Gare de retrait (Optionnel)</Text>
-                    <TextInput
-                      style={styles.textInput}
-                      value={interiorStation}
-                      onChangeText={setInteriorStation}
-                      placeholder="Ex: Gare UTB, CTE..."
-                      placeholderTextColor="#94A3B8"
-                    />
+                    <View onLayout={(e) => { checkoutFieldY.current.interiorStation = e.nativeEvent.layout.y; }}>
+                      <Text style={styles.inputLabel}>Compagnie de car / Gare de retrait (Optionnel)</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={interiorStation}
+                        onChangeText={setInteriorStation}
+                        placeholder="Ex: Gare UTB, CTE..."
+                        placeholderTextColor="#94A3B8"
+                        onFocus={() => scrollCheckoutTo('interiorStation')}
+                      />
+                    </View>
 
                     <View style={styles.interiorNoticeBanner}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -736,14 +785,17 @@ export default function CartScreen() {
                   </>
                 ) : (
                   <>
-                    <Text style={styles.inputLabel}>Quartier, rue ou repère précis *</Text>
-                    <TextInput
-                      style={styles.textInput}
-                      value={deliveryAddress}
-                      onChangeText={setDeliveryAddress}
-                      placeholder="Ex: Angré 8ème tranche, après la pharmacie"
-                      placeholderTextColor="#94A3B8"
-                    />
+                    <View onLayout={(e) => { checkoutFieldY.current.address = e.nativeEvent.layout.y; }}>
+                      <Text style={styles.inputLabel}>Quartier, rue ou repère précis *</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={deliveryAddress}
+                        onChangeText={setDeliveryAddress}
+                        placeholder="Ex: Angré 8ème tranche, après la pharmacie"
+                        placeholderTextColor="#94A3B8"
+                        onFocus={() => scrollCheckoutTo('address')}
+                      />
+                    </View>
 
                     {/* Autre personne réceptionnaire */}
                     <TouchableOpacity
@@ -764,7 +816,10 @@ export default function CartScreen() {
                     </TouchableOpacity>
 
                     {hasAlternateRecipient && (
-                      <View style={styles.altRecipientFields}>
+                      <View
+                        style={styles.altRecipientFields}
+                        onLayout={(e) => { checkoutFieldY.current.altRecipient = e.nativeEvent.layout.y; }}
+                      >
                         <Text style={styles.inputLabel}>Nom du réceptionnaire</Text>
                         <TextInput
                           style={styles.textInput}
@@ -772,6 +827,7 @@ export default function CartScreen() {
                           onChangeText={setRecipientName}
                           placeholder="Ex: Mme Konan"
                           placeholderTextColor="#94A3B8"
+                          onFocus={() => scrollCheckoutTo('altRecipient')}
                         />
                         <Text style={styles.inputLabel}>Téléphone du réceptionnaire</Text>
                         <TextInput
@@ -781,6 +837,7 @@ export default function CartScreen() {
                           placeholder="Ex: 0500000000"
                           keyboardType="phone-pad"
                           placeholderTextColor="#94A3B8"
+                          onFocus={() => scrollCheckoutTo('altRecipient')}
                         />
                       </View>
                     )}
@@ -817,15 +874,18 @@ export default function CartScreen() {
                 )}
 
                 {/* Notes */}
-                <Text style={styles.inputLabel}>Instructions ou notes pour le livreur (Optionnel)</Text>
-                <TextInput
-                  style={[styles.textInput, { height: 60 }]}
-                  value={notes}
-                  onChangeText={setNotes}
-                  placeholder="Ex: Appeler 15 minutes avant d'arriver..."
-                  placeholderTextColor="#94A3B8"
-                  multiline
-                />
+                <View onLayout={(e) => { checkoutFieldY.current.notes = e.nativeEvent.layout.y; }}>
+                  <Text style={styles.inputLabel}>Instructions ou notes pour le livreur (Optionnel)</Text>
+                  <TextInput
+                    style={[styles.textInput, { height: 60 }]}
+                    value={notes}
+                    onChangeText={setNotes}
+                    placeholder="Ex: Appeler 15 minutes avant d'arriver..."
+                    placeholderTextColor="#94A3B8"
+                    multiline
+                    onFocus={() => scrollCheckoutTo('notes')}
+                  />
+                </View>
 
                 {/* Recap in modal */}
                 <View style={styles.modalRecap}>
@@ -855,7 +915,7 @@ export default function CartScreen() {
                 <View style={{ height: 20 }} />
               </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       </View>
     </SafeAreaView>
