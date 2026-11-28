@@ -85,7 +85,7 @@ export function getBoutiqueUrl(): string {
     return url.replace(/\/+$/, '');
   }
   if (process.env.NODE_ENV === 'production' || process.env.RENDER) {
-    return 'https://onoot-boutique.vercel.app';
+    return 'https://onoot-boutique-seka.vercel.app';
   }
   return (url || 'http://localhost:5182').replace(/\/+$/, '');
 }

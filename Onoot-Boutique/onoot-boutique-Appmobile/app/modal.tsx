@@ -25,7 +25,7 @@ export default function ModalScreen() {
       <View style={styles.actions}>
         <TouchableOpacity
           style={[styles.btn, { backgroundColor: theme.primary }]}
-          onPress={() => Linking.openURL('https://onoot-boutique.vercel.app')}
+          onPress={() => Linking.openURL('https://onoot-boutique-seka.vercel.app')}
         >
           <Globe size={18} color="#FFFFFF" />
           <Text style={styles.btnText}>Visiter le site web</Text>

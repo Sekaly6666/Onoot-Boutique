@@ -37,7 +37,7 @@ export function getClientBaseUrl(): string {
       return '';
     }
   }
-  return 'https://onoot-boutique.vercel.app';
+  return 'https://onoot-boutique-seka.vercel.app';
 }
 
 /**
@@ -66,7 +66,7 @@ export function resolveMediaUrl(rawUrl?: string | null): string {
     if (isLocal) {
       return path;
     }
-    return `https://onoot-boutique.vercel.app${path}`;
+    return `https://onoot-boutique-seka.vercel.app${path}`;
   }
 
   // Fichiers uploadés (/uploads/...) hébergés sur le backend Render

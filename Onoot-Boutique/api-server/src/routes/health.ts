@@ -49,7 +49,7 @@ router.get(["/debug/google", "/api/debug/google"], (_req, res) => {
   let boutiqueUrl = process.env.BOUTIQUE_URL;
   if (!boutiqueUrl || boutiqueUrl.includes("localhost")) {
     if (process.env.NODE_ENV === "production" || process.env.RENDER) {
-      boutiqueUrl = "https://onoot-boutique.vercel.app";
+      boutiqueUrl = "https://onoot-boutique-seka.vercel.app";
     } else {
       boutiqueUrl = "http://localhost:5182";
     }

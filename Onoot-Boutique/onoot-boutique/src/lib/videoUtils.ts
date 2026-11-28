@@ -217,8 +217,8 @@ export function getPublicShareableMediaUrl(params: {
 
   // 6. Fiche publique du produit en production
   if (productId) {
-    return `https://onoot-boutique.vercel.app/products/${productId}`;
+    return `https://onoot-boutique-seka.vercel.app/products/${productId}`;
   }
 
-  return 'https://onoot-boutique.vercel.app';
+  return 'https://onoot-boutique-seka.vercel.app';
 }

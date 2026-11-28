@@ -32,7 +32,7 @@ app.use(
 
 // ─── 2. Cybersecurity: Controlled & Restricted CORS ───
 const allowedOrigins = [
-  "https://onoot-boutique.vercel.app",
+  "https://onoot-boutique-seka.vercel.app",
   "https://onoot-boutique-admin.vercel.app",
   "https://onoot-boutique.onrender.com",
 ];

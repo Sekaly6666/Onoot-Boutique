@@ -121,7 +121,7 @@ const ProductImageThumb = ({
 
     const path = effectiveMedia.startsWith('/') ? effectiveMedia : `/${effectiveMedia}`;
     if (path.startsWith('/images/')) {
-      const cdnUrl = `https://onoot-boutique.vercel.app${path}`;
+      const cdnUrl = `https://onoot-boutique-seka.vercel.app${path}`;
       if (!list.includes(cdnUrl)) list.push(cdnUrl);
       if (!list.includes(path)) list.push(path);
       const renderUrl = `https://onoot-boutique.onrender.com${path}`;
@@ -655,7 +655,7 @@ const Products: React.FC = () => {
                       const raw = viewProduct.imageUrl || viewProduct.images?.[0] || '';
                       const path = raw.startsWith('/') ? raw : `/${raw}`;
                       if (path.startsWith('/images/')) {
-                        e.currentTarget.src = `https://onoot-boutique.vercel.app${path}`;
+                        e.currentTarget.src = `https://onoot-boutique-seka.vercel.app${path}`;
                       }
                     }}
                   />

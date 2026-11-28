@@ -40,7 +40,7 @@ services:
       - key: API_BASE_URL
         value: https://onoot-boutique.onrender.com
       - key: BOUTIQUE_URL
-        value: https://onoot-boutique.vercel.app
+        value: https://onoot-boutique-seka.vercel.app
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET

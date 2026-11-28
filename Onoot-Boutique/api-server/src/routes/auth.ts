@@ -41,7 +41,7 @@ function getGoogleConfig(req?: any) {
   const boutiqueUrl =
     process.env.BOUTIQUE_URL ||
     (process.env.NODE_ENV === "production" || process.env.RENDER
-      ? "https://onoot-boutique.vercel.app"
+      ? "https://onoot-boutique-seka.vercel.app"
       : "http://localhost:5182");
 
   return { clientId, clientSecret, apiBase, boutiqueUrl, redirectUri };
