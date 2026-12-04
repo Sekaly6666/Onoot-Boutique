@@ -21,6 +21,7 @@ import {
   UpdateOrderStatusBody,
 } from "@workspace/api-zod";
 import { requireAuth, getAuthContext, type AuthContext } from "../middlewares/auth";
+import { notifyAdminsNewOrder } from "../lib/pushNotifications";
 
 const router: IRouter = Router();
 
@@ -359,6 +360,11 @@ router.post("/orders", async (req, res): Promise<void> => {
   // Always send new order notification email to the shop pro email (onootboutique@gmail.com)
   sendShopNewOrderNotification(order, SHOP_EMAIL).catch((err) =>
     console.error("Failed to send shop new order notification email:", err)
+  );
+
+  // Instant Push Notification to Admin mobile devices (#3)
+  notifyAdminsNewOrder(order).catch((err) =>
+    console.error("Failed to send admin push notification for order:", err)
   );
 
   // Update product stock and salesCount

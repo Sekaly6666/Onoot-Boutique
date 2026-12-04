@@ -401,7 +401,7 @@ export default function ProfileScreen() {
                 </View>
                 <View style={styles.menuTextCol}>
                   <Text style={styles.menuTitle}>À propos d'Onoot Boutique</Text>
-                  <Text style={styles.menuSub}>Version 1.4.0</Text>
+                  <Text style={styles.menuSub}>Version 1.5.0</Text>
                 </View>
                 <ChevronRight size={18} color="#94A3B8" />
               </TouchableOpacity>

@@ -1,15 +1,38 @@
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Notifications from 'expo-notifications';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import 'react-native-reanimated';
 
-import { AuthProvider } from '../src/contexts/AuthContext';
+import { AuthProvider, useAuth } from '../src/contexts/AuthContext';
 import { CartProvider } from '../src/contexts/CartContext';
 import { AnimatedSplash } from '../components/AnimatedSplash';
+import { registerForPushNotificationsAsync } from '../src/services/notifications';
+
+function PushNotificationBootstrap() {
+  const { user } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    registerForPushNotificationsAsync(user);
+  }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const route = response?.notification?.request?.content?.data?.route;
+      if (typeof route === 'string' && route.startsWith('/')) {
+        router.push(route as any);
+      }
+    });
+    return () => sub.remove();
+  }, [router]);
+
+  return null;
+}
 
 export {
   ErrorBoundary,
@@ -44,6 +67,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
+        <PushNotificationBootstrap />
         <CartProvider>
           <View style={{ flex: 1 }}>
             <StatusBar style="dark" />

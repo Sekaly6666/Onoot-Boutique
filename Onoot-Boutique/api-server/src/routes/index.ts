@@ -16,6 +16,7 @@ import adminReviewsRouter from "./adminReviews";
 import adminNotificationsRouter from "./adminNotifications";
 import adminDeliveryDriversRouter from "./adminDeliveryDrivers";
 import promoVideosRouter from "./promoVideos";
+import pushRouter from "./push";
 
 const router: IRouter = Router();
 
@@ -29,6 +30,7 @@ router.use(reviewsRouter);
 router.use(usersRouter);
 router.use(adminRouter);
 router.use(promoVideosRouter);
+router.use(pushRouter);
 router.use('/admin/products', adminProductsRouter);
 router.use('/admin/categories', adminCategoriesRouter);
 router.use('/admin/users', adminUsersRouter);

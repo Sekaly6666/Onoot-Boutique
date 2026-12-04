@@ -523,6 +523,21 @@ export const api = {
     }
   },
 
+  // Push Notifications token registration
+  async registerPushToken(payload: {
+    token: string;
+    platform: string;
+    userId?: string;
+    role?: string;
+  }): Promise<boolean> {
+    try {
+      await apiClient.post('/api/push/register', payload);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   // Promo Videos / Onoot Live & Démos Vidéos
   async getPromoVideos(): Promise<PromoVideo[]> {
     try {

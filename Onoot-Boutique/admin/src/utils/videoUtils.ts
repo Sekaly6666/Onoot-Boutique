@@ -90,7 +90,7 @@ export function normalizeFacebookUrl(raw: string): { canonicalUrl: string; embed
         const href = params.get('href');
         if (href) url = decodeURIComponent(href);
       }
-    } catch {}
+    } catch { }
   }
 
   // Nettoyage des paramètres de tracking mobiles (mibextid, rdid, ref, etc.)
@@ -100,7 +100,7 @@ export function normalizeFacebookUrl(raw: string): { canonicalUrl: string; embed
     const trackingKeys = ['mibextid', 'rdid', 'ref', 'sfnsn', 'notif_id', 'notif_t', 'checkpoint_src', 'fbclid', '__tn__'];
     trackingKeys.forEach((k) => parsed.searchParams.delete(k));
     url = parsed.origin + parsed.pathname + (parsed.search ? parsed.search : '');
-  } catch {}
+  } catch { }
 
   // 1. Détection des partages Facebook Reels : facebook.com/share/r/ID
   const shareReelMatch = url.match(/facebook\.com\/share\/r\/([^/?&#]+)/i);
@@ -272,7 +272,7 @@ export function isVerticalVideo(url?: string): boolean {
   let decoded = url;
   try {
     decoded = decodeURIComponent(url);
-  } catch {}
+  } catch { }
   return (
     decoded.includes('/reel/') ||
     decoded.includes('/share/r/') ||
@@ -384,7 +384,7 @@ export async function uploadMediaFile(file: File): Promise<{ url: string; absolu
           const abs = resolveMediaUrl(fbData.url);
           return { url: abs, absoluteUrl: abs };
         }
-      } catch {}
+      } catch { }
     }
     const errData = await res.json().catch(() => null);
     throw new Error(errData?.error || `Erreur de téléversement (${res.status})`);

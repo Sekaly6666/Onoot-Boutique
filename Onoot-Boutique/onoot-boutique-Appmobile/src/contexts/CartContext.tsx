@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { CartItem, Product } from '../types';
 import { api } from '../services/api';
 import { useAuth } from './AuthContext';
+import { scheduleCartReminder, cancelCartReminder } from '../services/notifications';
 
 interface CartContextType {
   items: CartItem[];
@@ -147,6 +148,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     await saveItems(updated);
 
+    // Programmer un rappel discret dans 3h si le client ne valide pas son panier (#4)
+    const nextCount = updated.reduce((sum, it) => sum + it.quantity, 0);
+    scheduleCartReminder(nextCount).catch(() => {});
+
     // Call API in background
     if (sessionId) {
       api.addToCart(sessionId, product.id, quantity, color).catch(() => {});
@@ -167,6 +172,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     await saveItems(updated);
+    if (updated.length === 0) {
+      cancelCartReminder().catch(() => {});
+    }
 
     if (sessionId) {
       api.updateCartItem(sessionId, productId, quantity).catch(() => {});
@@ -180,6 +188,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return (item.color ?? null) !== (color ?? null);
     });
     await saveItems(updated);
+    if (updated.length === 0) {
+      cancelCartReminder().catch(() => {});
+    }
 
     if (sessionId) {
       api.removeCartItem(sessionId, productId).catch(() => {});
@@ -189,6 +200,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearCart = async () => {
     const previousItems = [...items];
     await saveItems([]);
+    cancelCartReminder().catch(() => {});
     if (sessionId) {
       await AsyncStorage.removeItem(`${CART_ITEMS_KEY}_${sessionId}`);
       // Also clear items on the backend so they don't reappear on next app restart

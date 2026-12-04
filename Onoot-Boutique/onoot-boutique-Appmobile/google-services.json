@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1076775270434",
+    "project_id": "onoot-boutique",
+    "storage_bucket": "onoot-boutique.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1076775270434:android:eee1033f8e629e9b46f27b",
+        "android_client_info": {
+          "package_name": "com.onoot.boutique"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDdw1Ix5LIOcdmnoz22OsuTttPLrcW8HxM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

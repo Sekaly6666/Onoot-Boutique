@@ -63,3 +63,5 @@ replit.md
 *.apk
 Onoot-Boutique-Pub-*.mp4
 scratch_*
+*firebase-adminsdk*.json
+fcm-service-account.json

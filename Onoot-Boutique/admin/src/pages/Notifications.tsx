@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShoppingCart, Users, Package, Star, Info, Trash2, AlertTriangle, X, CheckSquare, Square, CheckCheck } from 'lucide-react';
+import { ShoppingCart, Users, Package, Star, Info, Trash2, AlertTriangle, X, CheckCheck, Send, Smartphone, BellRing } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
 
@@ -41,6 +41,47 @@ const Notifications: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [isDeletingAll, setIsDeletingAll] = useState(false);
+
+  // Campagne Push Mobile (#2)
+  const [pushTitle, setPushTitle] = useState('');
+  const [pushBody, setPushBody] = useState('');
+  const [pushTarget, setPushTarget] = useState<'all' | 'admins'>('all');
+  const [pushRoute, setPushRoute] = useState<'/(tabs)/catalog' | '/(tabs)'>('/(tabs)/catalog');
+
+  const pushStatsQuery = useQuery({
+    queryKey: ['admin-push-stats'],
+    queryFn: () =>
+      adminFetch<{ totalDevices: number; androidCount: number; iosCount: number; adminDevices: number }>(
+        '/api/admin/push/stats'
+      ),
+  });
+
+  const sendPushMutation = useMutation({
+    mutationFn: () =>
+      adminFetch<{ sent: number; failed: number; totalDevices: number }>('/api/admin/push/broadcast', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: pushTitle.trim(),
+          body: pushBody.trim(),
+          target: pushTarget,
+          route: pushRoute,
+        }),
+      }),
+    onSuccess: (res) => {
+      if (res.totalDevices === 0) {
+        toast.error('Aucun téléphone abonné aux notifications push pour le moment.');
+      } else {
+        toast.success(`Notification push envoyée à ${res.sent} appareil(s) !`);
+      }
+      setPushTitle('');
+      setPushBody('');
+      queryClient.invalidateQueries({ queryKey: ['admin-notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-push-stats'] });
+    },
+    onError: (err: any) => {
+      toast.error(err.message || "Erreur lors de l'envoi de la notification push");
+    },
+  });
 
   const notificationsQuery = useQuery({
     queryKey: ['admin-notifications'],
@@ -172,6 +213,125 @@ const Notifications: React.FC = () => {
               Tout vider
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Campagne Push Mobile (#2) */}
+      <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-orange-50 text-[#E87C2A] dark:bg-orange-950/40">
+              <BellRing className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-foreground">
+                Envoyer une notification push mobile
+              </h2>
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                Envoyez une promo, un arrivage ou une annonce directement sur l'écran de verrouillage de vos clients.
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted text-xs font-semibold text-foreground self-start sm:self-auto">
+            <Smartphone className="w-4 h-4 text-[#E87C2A]" />
+            <span>
+              {pushStatsQuery.data?.totalDevices ?? 0} appareil(s) abonné(s)
+              {pushStatsQuery.data
+                ? ` (${pushStatsQuery.data.androidCount} Android · ${pushStatsQuery.data.iosCount} iOS)`
+                : ''}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2 space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">
+                Titre de la notification *
+              </label>
+              <input
+                type="text"
+                maxLength={100}
+                value={pushTitle}
+                onChange={(e) => setPushTitle(e.target.value)}
+                placeholder="Ex: Arrivage iPhone 18 Pro ! Coques dès 6 000 FCFA"
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-[#E87C2A]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">
+                Message *
+              </label>
+              <textarea
+                rows={3}
+                maxLength={300}
+                value={pushBody}
+                onChange={(e) => setPushBody(e.target.value)}
+                placeholder="Ex: Profitez de la livraison express sur Abidjan et de nos nouveaux accessoires premium !"
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-[#E87C2A] resize-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={pushTarget}
+                  onChange={(e) => setPushTarget(e.target.value as 'all' | 'admins')}
+                  className="px-3 py-2 text-xs font-semibold rounded-xl border border-border bg-background text-foreground"
+                >
+                  <option value="all">Cible : Tous les clients</option>
+                  <option value="admins">Cible : Admins uniquement (test)</option>
+                </select>
+
+                <select
+                  value={pushRoute}
+                  onChange={(e) => setPushRoute(e.target.value as '/(tabs)/catalog' | '/(tabs)')}
+                  className="px-3 py-2 text-xs font-semibold rounded-xl border border-border bg-background text-foreground"
+                >
+                  <option value="/(tabs)/catalog">Ouvrir : Catalogue</option>
+                  <option value="/(tabs)">Ouvrir : Accueil</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                disabled={sendPushMutation.isPending || pushTitle.trim().length < 2 || pushBody.trim().length < 4}
+                onClick={() => sendPushMutation.mutate()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#E87C2A] hover:bg-[#d66d1f] rounded-xl shadow-sm transition-colors disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                {sendPushMutation.isPending ? 'Envoi en cours...' : 'Envoyer la notification'}
+              </button>
+            </div>
+          </div>
+
+          {/* Aperçu en direct sur téléphone */}
+          <div className="bg-slate-900 text-white rounded-2xl p-4 flex flex-col justify-between">
+            <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-3">
+              Aperçu écran verrouillé
+            </div>
+            <div className="bg-white/15 backdrop-blur-md border border-white/15 rounded-2xl p-3.5 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-lg bg-[#E87C2A] flex items-center justify-center text-[11px] font-black text-white">
+                    O
+                  </span>
+                  <span className="text-xs font-bold truncate">
+                    {pushTitle.trim() || 'Onoot Boutique'}
+                  </span>
+                </div>
+                <span className="text-[10px] text-slate-300 flex-shrink-0">maintenant</span>
+              </div>
+              <p className="text-xs text-slate-100 leading-snug pl-8 line-clamp-3">
+                {pushBody.trim() || 'Votre message promotionnel apparaîtra ici sur le téléphone de vos clients.'}
+              </p>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-3">
+              Les clients abonnés reçoivent la notification même lorsque l'application est fermée.
+            </p>
+          </div>
         </div>
       </div>
 
