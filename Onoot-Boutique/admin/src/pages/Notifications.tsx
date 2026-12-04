@@ -307,29 +307,31 @@ const Notifications: React.FC = () => {
             </div>
           </div>
 
-          {/* Aperçu en direct sur téléphone */}
-          <div className="bg-slate-900 text-white rounded-2xl p-4 flex flex-col justify-between">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold mb-3">
+          {/* Aperçu en direct façon écran verrouillé (style Max it CI / iOS & Android) */}
+          <div className="bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 text-white rounded-2xl p-4 flex flex-col justify-between">
+            <div className="text-[11px] uppercase tracking-wider text-slate-300/80 font-semibold mb-3">
               Aperçu écran verrouillé
             </div>
-            <div className="bg-white/15 backdrop-blur-md border border-white/15 rounded-2xl p-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-[#E87C2A] flex items-center justify-center text-[11px] font-black text-white">
-                    O
-                  </span>
-                  <span className="text-xs font-bold truncate">
+            <div className="bg-white/20 backdrop-blur-xl border border-white/25 rounded-[20px] p-3.5 shadow-lg flex items-center gap-3">
+              <img
+                src="/onoot-app-icon.png"
+                alt="Onoot Boutique"
+                className="w-11 h-11 rounded-[12px] object-cover bg-white flex-shrink-0 shadow-md"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-bold text-white truncate">
                     {pushTitle.trim() || 'Onoot Boutique'}
                   </span>
+                  <span className="text-[11px] text-white/75 flex-shrink-0">maintenant</span>
                 </div>
-                <span className="text-[10px] text-slate-300 flex-shrink-0">maintenant</span>
+                <p className="text-[12px] text-white/95 leading-snug mt-0.5 line-clamp-3">
+                  {pushBody.trim() || 'Votre message promotionnel apparaîtra ici avec le logo Onoot Boutique.'}
+                </p>
               </div>
-              <p className="text-xs text-slate-100 leading-snug pl-8 line-clamp-3">
-                {pushBody.trim() || 'Votre message promotionnel apparaîtra ici sur le téléphone de vos clients.'}
-              </p>
             </div>
             <p className="text-[11px] text-slate-400 mt-3">
-              Les clients abonnés reçoivent la notification même lorsque l'application est fermée.
+              Le vrai logo Onoot Boutique s'affiche automatiquement sur le téléphone de vos clients.
             </p>
           </div>
         </div>
